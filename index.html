@@ -12850,6 +12850,251 @@ function tuck(type,p){if(TK.has(p))return 0;TK.add(p);if(!DM[type]||DM[type].bod
 return{FIT}})();
 /* <<< INTERIORS ADD-ON */
 
+/* >>> DISPATCHER ADD-ON */
+/* =====================================================================
+   DISPATCHER. Someone at the other end of the cab radio while you drive.
+   Every line is worked out from what is on the track at the moment it is
+   spoken: signals, switches, curves, vehicles on the rails and other trains.
+   The words go through the voice of the computer (speechSynthesis), with radio
+   noise made here around it, and stand on the screen as a caption.
+   Changes nothing in the game itself: no train, signal, switch or price.
+   Key 5 or the Radio button calls the dispatcher. Settings: Voice, Captions, Off.
+   ===================================================================== */
+const DISP=(()=>{
+const SET=Object.assign({mode:'voice',voice:''},STORE.get('dispatcher')||{}),keep=()=>STORE.put('dispatcher',SET);
+let clk=0;                                      // seconds of play, from the sound step of every frame
+const pc=()=>performance.now()/1000;
+
+/* ---------- words ---------- */
+const ONE=['zero','one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve','thirteen','fourteen','fifteen','sixteen','seventeen','eighteen','nineteen'],TEN=['','','twenty','thirty','forty','fifty','sixty','seventy','eighty','ninety'];
+const two=(n,oh)=>n<10?(oh?'oh ':'')+ONE[n]:n<20?ONE[n]:TEN[n/10|0]+(n%10?' '+ONE[n%10]:'');
+/* 4014 is forty fourteen on the radio, 158 is one fifty eight, 104 is one oh four */
+const num=s=>{const n=+s;if(n<100)return two(n);const a=n/100|0,b=n%100;if(a>99)return[...String(n)].map(c=>ONE[+c]).join(' ');return two(a)+' '+(b?two(b,true):'hundred')};
+const caption=t=>t.replace(/\{#(\d+)\}/g,'$1'),spoken=t=>t.replace(/\{#(\d+)\}/g,(m,n)=>num(n)).replace(/(\d),(\d{3})/g,'$1$2');
+const cap=s=>s.replace(/^[a-z]/,c=>c.toUpperCase()),an=s=>(/^[aeiou]/i.test(s)||/^[FHLMNRSX][A-Z0-9-]/.test(s)?'an ':'a ')+s;
+/* the same words do not come back until the others have had their turn */
+const bags={};const pick=(k,L)=>{let b=bags[k];if(!b||!b.length||b.n!==L.length){b=bags[k]=L.map((_,i)=>i);b.n=L.length;for(let i=b.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[b[i],b[j]]=[b[j],b[i]]}}return L[b.pop()]};
+const far=d=>{if(UI.kph)return d>=950?(d/1000).toFixed(1).replace(/\.0$/,'')+' kilometers':(d<45?Math.max(5,Math.round(d/5)*5):Math.round(d/50)*50)+' meters';const mi=d/1609.3;if(mi<.0265)return Math.max(10,Math.round(d*.32808)*10)+' feet';if(mi<.38)return Math.max(100,Math.round(d*3.2808/100)*100).toLocaleString('en-US')+' feet';if(mi<.62)return'half a mile';if(mi<.87)return'three quarters of a mile';if(mi<1.1)return'a mile';return mi.toFixed(1).replace(/\.0$/,'')+' miles'};
+const lim5=v=>Math.round(spd(v)/5)*5;            // the limit exactly as the desk shows it
+const engNo=v=>v&&(v.def.kind=='steam'?SG[v.type]&&SG[v.type].num:VT[v.type]&&VT[v.type].no&&VT[v.type].no+(v.lv||0)*7)||null; // the number painted on it goes up with the paint
+const sign=()=>{const v=SIM.player,n=engNo(v);return n?'{#'+n+'}':v.def.short};
+const carName=(v,n)=>{const s=v.def.short.toLowerCase()+(/^(tank|observation)$/i.test(v.def.short)?' car':'');return n?s.replace(/ch$/,'che')+'s':s};
+/* the train a friend drives goes by the friend's name */
+const friend=t=>{if(typeof NET=='undefined'||!NET.on)return'';const d=t.cars.find(c=>c.drv),p=d&&NET.P.get(d.drv.id);return p&&p.nm&&p.nm!='Engineer'?p.nm:''};
+const nameOf=t=>{const f=friend(t);if(f)return f+'\'s train';if(t.name)return(/express|freight|coal|local|limited|mail/i.test(t.name)?'the ':'')+t.name;const l=leadOf(t);if(l)return an(l.def.short);const n=t.cars.length,a=t.cars[0];return n>1?n+' '+(t.cars.every(c=>c.type==a.type)?carName(a,1):'cars'):'a '+carName(a)};
+const many=t=>!t.name&&!leadOf(t)&&t.cars.length>1;
+const sigNo=s=>'{#'+(100+s.id)+'}';
+
+/* ---------- the radio: one message at a time, the most urgent first ---------- */
+const Q=[],last={};let on=null,quietT=0,sayN=0;  // on: what is being said, quietT: when the last one ended
+/* p: 3 danger, 2 matters now, 1 worth a word, 0 small talk. make() gives the words when it is their turn, or nothing if it no longer holds */
+function say(k,p,make,o={}){if(SET.mode=='off')return;if(clk-(last[k]??-1e9)<(o.cool||0))return;const i=Q.findIndex(q=>q.k===k);if(i>=0)Q.splice(i,1);Q.push({k,p,make,at:clk+(o.wait||0),end:clk+(o.wait||0)+(o.ttl||8)})}
+const gap=p=>p>=3?.15:p>=2?1:p>=1?5:SMALL;
+const SMALL=100;                                 // seconds of silence before any small talk
+function next(){if(!Q.length)return;for(let i=Q.length;i--;)if(clk>Q[i].end)Q.splice(i,1);
+  if(on&&!Q.some(q=>q.p>=3&&q.at<=clk&&on.p<3))return;if(!$('modal').hidden)return;
+  const R=Q.filter(q=>q.at<=clk&&(on?q.p>=3:clk-quietT>=gap(q.p))).sort((a,b)=>b.p-a.p);
+  for(const q of R){Q.splice(Q.indexOf(q),1);let t=null;try{t=q.make()}catch(e){console.warn('dispatcher',e)}if(!t)continue;if(on)hush(true);last[q.k]=clk;speak(t,q.p);return}}
+const canTalk=()=>SET.mode=='voice'&&typeof speechSynthesis!='undefined'&&typeof SpeechSynthesisUtterance!='undefined'&&SND.on&&SND.vol>.02&&VO.bad<3;
+function speak(t,p){t=t.replace(/([.!?] )([a-z])/g,(m,a,b)=>a+b.toUpperCase());const c=caption(t),n=c.split(/\s+/).length;sayN++;on={p,c,t0:pc(),c0:clk,ph:0,len:Math.max(2.6,1.1+n*.36),voice:canTalk()&&!!voice()};LOG.push(c);if(LOG.length>60)LOG.shift();
+  if(typeof VR!='undefined'&&VR.on){own=true;toast(c,Math.min(9000,on.len*1000+900));own=false}else show(c,on.voice);
+  if(on.voice){on.say=spoken(t);NOISE.open()}else if(SET.mode=='voice'&&SND.on)NOISE.open(true)}
+function run(){const m=on;if(!m)return;const t=pc()-m.t0;
+  if(!m.voice){if(t>m.len)done();return}
+  if(m.ph==0&&t>.3){m.ph=1;m.t1=pc();utter(m);return}
+  if(m.ph==1){const q=pc()-m.t1;if(!m.go&&q>3.5){VO.bad++;stopVoice();m.voice=false;m.len=Math.max(m.len,t+1.2);NOISE.close();return}if(q>m.len*2+5)m.end=true;if(m.end){m.ph=2;m.t2=pc();NOISE.close()}return}
+  if(m.ph==2&&pc()-m.t2>.45&&t>1.6)done()}
+function done(){on=null;quietT=clk;show(null)}
+function hush(cut){if(!on)return;const v=on.voice;on=null;quietT=clk;if(v){stopVoice();NOISE.close()}if(!cut)show(null)}
+function quiet(){if(Q.length)Q.length=0;hush()}
+
+/* ---------- the voice ---------- */
+const VO={list:[],bad:0};
+function voices(){let L=[];try{L=speechSynthesis.getVoices()||[]}catch(e){}VO.list=L.filter(v=>/^en/i.test(v.lang));return VO.list}
+if(typeof speechSynthesis!='undefined'){voices();try{speechSynthesis.addEventListener('voiceschanged',voices)}catch(e){}}
+/* a plain voice that lives on the computer sits best on an old radio */
+const LIKE=[/\bDavid\b/,/\bMark\b/,/\bGuy\b/,/\bDaniel\b/,/\bAlex\b/,/\bFred\b/,/\bGeorge\b/,/US English/i,/\bZira\b/,/\bSamantha\b/];
+function voice(){const L=VO.list.length?VO.list:voices();if(!L.length)return null;const w=SET.voice&&L.find(v=>v.voiceURI==SET.voice||v.name==SET.voice);if(w)return w;for(const loc of [true,false])for(const r of LIKE){const v=L.find(v=>r.test(v.name)&&(!loc||v.localService));if(v)return v}return L.find(v=>/^en.US/i.test(v.lang)&&v.localService)||L.find(v=>v.localService)||L[0]}
+function utter(m){let u;try{stopVoice();u=new SpeechSynthesisUtterance(m.say);const v=voice();if(v){u.voice=v;u.lang=v.lang}else u.lang='en-US';u.pitch=.82;u.rate=m.p>=3?1.18:1.06;u.volume=clamp(SND.vol*1.15,0,1);
+    u.onstart=()=>{m.go=true;VO.bad=0};u.onend=()=>{m.go=m.end=true};u.onerror=e=>{if(on===m&&!/interrupted|canceled/.test(e.error||'')){if(!m.go)VO.bad++;m.go=true;m.end=true}};VO.u=u;speechSynthesis.speak(u)}catch(e){VO.bad=3;m.go=m.end=true}}
+function stopVoice(){try{if(typeof speechSynthesis!='undefined'&&(speechSynthesis.speaking||speechSynthesis.pending))speechSynthesis.cancel()}catch(e){}VO.u=null}
+
+/* ---------- radio noise: a click and a hiss as the channel opens, a little static under the voice, a "kshht" when it closes.
+   The voice of the computer cannot be sent through the game's own sound, so the noise plays beside it ---------- */
+const NOISE=(()=>{let bed=null,out=null,cr=0;
+  const O=()=>{if(!out||out.context!==SND.ctx){out=SND.ctx.createGain();out.gain.value=.5;out.connect(SND.loud)}return out};
+  return{live:()=>!!bed,
+    open(shortly){if(!SND.ok()||!SND.ctx)return;const t=SND.ctx.currentTime,o=O();SND.burst(o,t,.025,2600,1.2,.55);SND.burst(o,t+.02,.24,2100,.7,.42,'bandpass',.01,1500);SND.burst(o,t+.03,.16,3600,1.2,.12);if(shortly)return;
+      if(bed)NOISE.close(true);const g=SND.ctx.createGain();g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(1,t+.25);g.connect(o);const a=SND.loop(SND.white,1,'bandpass',1900,.045,.6,g),b=SND.loop(SND.white,.35,'bandpass',700,.05,2.2,g);bed={g,a,b};cr=t+.5},
+    step(){if(!bed||!SND.ctx)return;const t=SND.ctx.currentTime;if(t>cr){cr=t+.18+Math.random()*1.1;SND.burst(O(),t,.012+Math.random()*.05,1500+Math.random()*2400,1.4,.07+Math.random()*.16)}},
+    close(plain){const B=bed;bed=null;if(!SND.ctx)return;const t=SND.ctx.currentTime;if(B){B.g.gain.cancelScheduledValues(t);B.g.gain.setTargetAtTime(0,t,.03);for(const q of [B.a,B.b])try{q.s.stop(t+.3)}catch(e){}setTimeout(()=>{try{B.g.disconnect()}catch(e){}},600)}
+      if(!plain&&SND.ok()){const o=O();SND.burst(o,t,.19,1700,.6,.5,'bandpass',.006,900);SND.burst(o,t+.17,.02,2300,1.2,.35)}}}})();
+/* the engine steps back a little while someone is talking. The whistle does not */
+{const f=SND.tick;SND.tick=function(dt){f.call(SND,dt);clk+=dt||0;if(on&&on.voice&&SND.ctx&&SND.duck){SND.duck.gain.setTargetAtTime(MIX.under*.5,SND.ctx.currentTime,.12);NOISE.step()}}}
+
+/* ---------- the caption ---------- */
+{const s=document.createElement('style');s.textContent=`#disp{position:fixed;z-index:19;left:var(--dx,50%);bottom:var(--dh,190px);transform:translateX(-50%);width:max-content;max-width:var(--dw,560px);box-sizing:border-box;padding:8px 15px 9px;pointer-events:none;font-size:17px;line-height:1.3;font-weight:600;text-align:center;text-wrap:balance}#disp[hidden]{display:none}#disp b{display:block;font-size:12.5px;font-weight:600;color:var(--mut);margin-bottom:1px}#disp i{display:inline-block;width:8px;height:8px;border-radius:50%;background:#f0a437;margin-right:7px;vertical-align:1px}@media(max-height:480px){#disp{font-size:14.5px;padding:5px 11px 6px}#disp b{display:inline;margin-right:8px}}@media(max-width:860px){#disp{font-size:15.5px}}#dvo{min-height:42px;max-width:210px;padding:0 10px;border-radius:6px;border:1px solid var(--ln);background:#2b363c;color:var(--ink);font:600 14px/1 Overpass,Arial,sans-serif}`;document.head.append(s)}
+const EL=document.createElement('div');EL.id='disp';EL.className='plate';EL.hidden=true;EL.innerHTML='<b><i></i>Dispatcher</b><span></span>';document.body.append(EL);
+let placeT=0;
+/* just above the driver's desk, however tall that is right now */
+function place(){placeT=pc();const D=$('desk'),W=innerWidth,H=innerHeight,c=W/2;let l=0,r=W,m=H,top=H;
+  if(!D.hidden)for(const p of D.children)for(const e of p.id=='mid'?p.children:[p]){const q=e.getBoundingClientRect();if(!q.width||!q.height||q.bottom<H*.7)continue;top=Math.min(top,q.top);if(q.right<=c)l=Math.max(l,q.right);else if(q.left>=c)r=Math.min(r,q.left);else m=Math.min(m,q.top)}
+  const gap=r-l-20,fit=gap>=330,S=EL.style;S.setProperty('--dx',Math.round(fit?(l+r)/2:c)+'px');S.setProperty('--dw',Math.round(fit?Math.min(gap,560):Math.min(W-24,560))+'px');S.setProperty('--dh',Math.round(H-(fit?m:top)+10)+'px')}
+function show(t,v){if(t==null){EL.hidden=true;return}EL.lastChild.textContent=t;EL.setAttribute('aria-live',v?'off':'polite');EL.hidden=false;place()}
+
+/* ---------- what is on the track ---------- */
+let S0=null;                                     // what is remembered about the engine being driven
+const fresh=(v)=>({v,x:v.px,z:v.pz,odo:0,still:clk,stopped:false,begun:false,held:null,told:new Map(),curve:null,cars:new Map(),veh:null,end:0,hits:[],blown:-99,st:new Map(),pass:new Map(),ch:0});
+const goes=(v,c)=>Math.abs(v.u)>.2?Math.sign(v.u):(c.rev<0?-1:1)*v.o;
+const inYard=()=>{if(!CAREER.on||!CAREER.S||!CAREER.S.job)return false;const j=CAREER.JOBS.find(j=>j.id==CAREER.S.job.id);return !!(j&&j.yard)};
+/* why a signal is red, looked up the same way the signal itself does it */
+function why(s){let r=null;if(!s.seg)return r;scan({seg:s.seg,s:clamp(s.s+s.d*.3,0,s.seg.len),d:s.d},1,2600,(seg,a,b,dist,mis,d)=>{if(mis){r={mis};return true}if(!seg)return true;let lim=1e9,bd=1e9;for(const q of SIG.by.get(seg.id)||[]){if(q===s||q.d!==d)continue;const g=(q.s-a)*d;if(g>=0&&g<=Math.abs(b-a)&&g<lim)lim=g}for(const o of OCC.get(seg.id)||[]){const g0=((d>0?o.a:o.b)-a)*d,g1=((d>0?o.b:o.a)-a)*d;if(g1>.2&&g0<lim&&g0<bd){bd=g0;r={t:o.v.tr,d:dist+Math.max(0,g0)}}}return !!r||lim<1e9});return r}
+/* reason in words. Nothing is promised that the game does not do: in the yard jobs the switches are the player's own */
+function reason(s,t){const w=why(s);if(!w)return'';if(w.mis)return inYard()?'The switch past it is set the other way, and in the yard the switches are yours.':w.mis.n.lock[w.mis.side]?'The switch past it is set the other way, and there\'s a train standing on it.':'The switch past it is set the other way. Come up to it slow and I\'ll line it for you.';
+  if(w.t===t)return'That\'s your own train in there.';const n=cap(nameOf(w.t));return many(w.t)||!leadOf(w.t)?n+(many(w.t)?' are':' is')+' standing in the block.':n+pick('blkd',[' is in the block.',' is still ahead of you.',' hasn\'t cleared it yet.'])}
+/* the way ahead, piece by piece, with the first switch we meet nose first and the places where we come off a branch onto the main */
+function route(t,mv,max){const P=new Map(),R={P,face:null,main:null,mis:null};let pv=null;scan(endLoc(t,mv),mv,max,(seg,a,b,dist,mis,d,via)=>{if(mis&&!R.mis)R.mis={d:dist,m:mis};if(via&&pv&&!R.mis){const L=via.n.ends[via.side],F=via.n.ends[1-via.side];if(L.length>1&&L.indexOf(pv)==1)R.main=dist;if(F.length>1&&!R.face)R.face={d:dist,leg:via.n.sw[1-via.side]}}if(!seg)return true;if(!P.has(seg.id))P.set(seg.id,{seg,a,b,dist,d});pv=seg;return P.size>400});return R}
+/* road vehicles standing on the rails ahead. One that only drives over does not count */
+const carsAll=()=>{const L=[];if(DRV.c)L.push(DRV.c);for(const c of DRV.own)if(c!==DRV.c)L.push(c);for(const c of RD.cars)L.push(c);return L};
+const mineCars=new WeakSet();
+function onRails(R,max){let best=null;const f=s=>R.P.has(s.id),seen=new Set();
+  for(const c of carsAll()){if(c.x==null)continue;const D=carDim(c.k),half=(D.x1-D.x0)/2,n=nearTrack(c.x,c.z,half+2.2,f);if(!n||Math.abs(n.p.y-c.y)>2.6)continue;const q=R.P.get(n.seg.id),g=(n.s-q.a)*q.d;if(g<0||g>Math.abs(q.b-q.a)+2)continue;const d=q.dist+g-1.5;if(d>max||best&&d>best.d)continue;
+    let hit=false;const X=Math.cos(c.h),Z=Math.sin(c.h);for(let i=0;i<=4&&!hit;i++){const l=lerp(D.x0,D.x1,i/4),m=nearTrack(c.x+X*l,c.z+Z*l,2.1,f);if(m)hit=true}if(!hit)continue;
+    const sp=c.wk&&c.wk.s=='live'?9:c.vx!=null&&!RD.cars.includes(c)?hyp(c.vx,c.vz||0):Math.abs(c.v||0);if(sp>.6)continue;seen.add(c);const t0=S0.cars.get(c);if(t0==null){S0.cars.set(c,clk);continue}if(clk-t0<1.3)continue;best={c,d}}
+  for(const c of S0.cars.keys())if(!seen.has(c))S0.cars.delete(c);
+  if(best){let x=false;for(const [id,p] of R.P)for(const o of OBJ.crossBySeg.get(id)||[])if(hyp(o.x-best.c.x,o.z-best.c.z)<11)x=true;best.x=x}return best}
+/* how fast the lightest-footed vehicle of the train may take a curve before it goes over, as a factor on the limit */
+let holdT=null,holdV=1.6;const tipF=t=>{const k=t.id+':'+t.cars.length;if(k!==holdT){holdT=k;let h=9;for(const v of t.cars)h=Math.min(h,DRL.holdOf(v));holdV=Math.sqrt(h/1.25)}return holdV};
+/* the first curve ahead that is too slow for the speed we are doing, seen in time to brake for it */
+function slowAhead(L,u,t){let w=null;for(const [d,s] of L.curves){if(s>=u-2.1)continue;const need=(u*u-s*s)/(2*.42)+u*7+40;if(d>need)continue;if(!w){w={d,s};continue}if(d>w.d+260)break;if(s<w.s)w.s=s}if(w){w.tip=w.s*tipF(t);w.hot=u>w.tip*.9&&w.d<(u*u-w.s*w.s)/(2*.6)+u*5}return w}
+/* the next slow curve, whatever our speed is: for the answer to a call */
+function curveAhead(L,top){let w=null;for(const [d,s] of L.curves){if(d<25||s>top)continue;if(!w){w={d,s};continue}if(d>w.d+260)break;if(s<w.s)w.s=s}return w}
+const kindOf=c=>CNAME[c.k]||'car';
+
+/* ---------- what is said ---------- */
+/* may I go? The first words on every start, and the answer to a call while standing */
+function clearance(hello){const v=SIM.player,t=v.tr,mv=goes(v,v.c),L=lookAhead(t,mv,1800),R=route(t,mv,1300),me=sign(),s=L.sig&&L.sig.d<1500?L.sig.s:null,H=hello?`${me}, Cold Hollow dispatch. `:`${me}, `;
+  const B=onRails(R,600);if(B&&(!s||s.aspect!=2||B.d<L.sig.d))return H+`there's ${carWords(B)}, ${far(B.d)} ahead of you. `+(B.c.wk&&B.c.wk.s!='ride'||mineCars.has(B.c)?'It isn\'t going anywhere by itself.':'Wait for it to clear.');
+  const veh=L.veh&&(!s||L.veh.d<L.sig.d)&&L.veh.d<600?L.veh:null;
+  if(veh){const n=nameOf(veh.v.tr);return H+(inYard()||!leadOf(veh.v.tr)?`there${many(veh.v.tr)?' are':'\'s'} ${n} ${veh.d<9?'right in front of you':far(veh.d)+' ahead of you'}. Easy does it.`:`you've got ${n} ${far(veh.d)} ahead of you, so take it slow.`)}
+  if(L.end!=null&&L.end<500&&(!s||L.end<L.sig.d))return H+`the track ends in ${far(L.end)}, so don't get carried away.`;
+  if(!s)return H+pick('nosig',['there are no signals on this stretch. Go ahead, and keep your eyes open.','nothing to hold you here. No signals on this stretch, so watch the road.']);
+  const no=sigNo(s);S0.told.set(s,s.aspect);
+  if(s.aspect==2){S0.held={s,t:clk,again:0};return H+`hold at signal ${no}. `+reason(s,t)}
+  const main=R.main!=null&&R.main>0&&(!R.mis||R.mis.d>R.main);
+  if(s.aspect==1)return H+`signal ${no} is yellow. `+(main?'You can come out onto the main, but be ready to stop':'Go ahead, but be ready to stop')+(s.endBlk?'. The track ends past it.':' at the one after it.');
+  if(main)return H+pick('main',[`you're clear onto the main. Signal ${no} is green.`,`signal ${no} is green. You're clear onto the main line.`,`come on out onto the main. You've got a green at ${no}.`]);
+  return H+pick('clear',[`signal ${no} is green. You're clear to go.`,`you're clear. Green at ${no}.`,`green at ${no}. She's all yours.`])}
+/* key 5: what matters most from here, in one or two sentences */
+function report(){const v=SIM.player,t=v.tr,c=v.c,u=Math.abs(v.u),mv=goes(v,c),me=sign();if(t.drl)return `${me}, you're off the rails. You're not going anywhere until somebody puts you back.`;
+  if(u<.3)return clearance(false);
+  const L=lookAhead(t,mv,1800),R=route(t,mv,1800),B=onRails(R,900),out=[];
+  if(B)out.push([B.d,`there's ${carWords(B)} ${far(B.d)} ahead`]);
+  if(L.sig){const s=L.sig.s,no=sigNo(s);if(s.aspect==2)out.push([L.sig.d,`signal ${no} is red in ${far(L.sig.d)}. ${reason(s,t)}`]);else out.push([L.sig.d+(s.aspect?0:3000),`signal ${no} is ${s.aspect?'yellow':'green'} in ${far(L.sig.d)}`])}
+  if(L.veh&&(!L.sig||L.sig.s.aspect!=2||L.veh.d<L.sig.d))out.push([L.veh.d,`there${many(L.veh.v.tr)?' are':'\'s'} ${nameOf(L.veh.v.tr)} ${far(L.veh.d)} ahead`]);
+  const w=curveAhead(L,Math.max(u*.96,13.6));if(w&&(!L.sig||L.sig.s.aspect!=2||w.d<L.sig.d))out.push([w.d,`slow curve in ${far(w.d)}, ${lim5(w.s)} through it`]);
+  if(L.end!=null)out.push([L.end,`the track ends in ${far(L.end)}`]);
+  if(R.face&&R.face.leg==1&&(!R.mis||R.face.d<R.mis.d))out.push([R.face.d+400,`the next switch is set for the branch`]);
+  out.sort((a,b)=>a[0]-b[0]);if(!out.length)return `${me}, `+pick('free',['nothing ahead of you for a mile. Enjoy it.','it\'s all clear as far as my board goes.']);
+  const A=out.slice(0,2).map(q=>q[1]);return `${me}, `+A[0]+(A[1]?(/[.]$/.test(A[0])?' '+cap(A[1]):A[0].length+A[1].length<62&&!/,/.test(A[1])?', and '+A[1]:'. '+cap(A[1])):'')+(/[.]$/.test(A[A.length-1])?'':'.')}
+const carWords=B=>{const k=kindOf(B.c),w=B.c.wk&&B.c.wk.s!='ride';return (w?'what\'s left of ':'')+(mineCars.has(B.c)?'your own '+k:an(k))+(w?'':' stopped')+(B.x?' on the crossing':' on the rails')};
+/* somebody got flattened. Nobody is ever hurt, and the lines stay light */
+function tease(){const H=S0.hits.splice(0),n=S0.count=(S0.count||0)+H.length;if(!H.length)return null;const h=H[0],k=kindOf(h.c),me=sign(),horn=clk-S0.blown>14;let t;
+  if(H.length>1)t=pick('multi',[`that's ${two(H.length)} of them in one go. Did you even slow down?`,`${two(H.length)} at once! I'm going to need a longer form.`]);
+  else if(h.own)t=pick('own',[`that was your own ${k}. You parked it there.`,`you know that was your ${k}, right?`]);
+  else if(h.warned)t=pick('warned',[`I did say there was ${an(k)} there.`,`and that's the ${k} I was telling you about.`]);
+  else if(h.c.k==6)t=pick('bus',['that was the school bus! The driver is fine, and there\'s no school tomorrow.','you flattened the school bus. The driver would like a word.','the school bus? Really? Everybody\'s fine. The bus isn\'t.']);
+  else t=pick('flat',[`that ${k} is a lot shorter now.`,`you just flattened ${an(k)}. The driver's fine. The ${k} isn't.`,`I felt that one from here. Somebody wants their ${k} back.`,`that was ${an(k)}. It used to be, anyway.`,...(horn?[`next time, try the horn before the ${k}, not after.`]:[`you blew the horn and still got the ${k}. Can't ask for more than that.`]),`the ${k} had the right of way in its heart. You had it on paper.`]);
+  t=`${me}, ${t}`;if(H.length==1&&n>1&&(n<4||n%5==0||Math.random()<.35))t+=` That makes ${two(n)}.`;return t}
+
+/* ---------- looking at the drive, some fourteen times a second ---------- */
+let own=false,slowT=0,slowG=null,drlSeen=new WeakSet(),wasRain=null,wkSeen=new WeakSet();
+const busy=()=>SET.mode=='off'||SIM.mode!='driver'||!SIM.player||SIM.player.px==null||CAM.mode==5||!$('title').hidden||$('top').hidden||FILM.on||HOUSE.on||BIGUI.busy;
+function tick(){run();if(on&&pc()-placeT>.4&&!EL.hidden)place();
+  if(DRV.c)mineCars.add(DRV.c);
+  if(busy()){if(on||Q.length)quiet();if(SIM.mode!='driver'||$('top').hidden||!SIM.player)S0=null;else if(S0){S0.x=SIM.player.px;S0.z=SIM.player.pz}for(const w of WRK.W)wkSeen.add(w);return}
+  const v=SIM.player,t=v.tr,c=v.c,u=Math.abs(v.u);if(v.wr&&!t.drl)return;
+  if(!S0||S0.v!==v||!t.drl&&!S0.off2&&hyp(v.px-S0.x,v.pz-S0.z)>70+u*3){const old=S0;S0=fresh(v);if(old)Q.length=0;for(const w of WRK.W)wkSeen.add(w);for(const w of DRL.WR)drlSeen.add(w);wasRain=ENV.rainT;quietT=Math.min(quietT,clk)}
+  const M=S0;M.odo+=hyp(v.px-M.x,v.pz-M.z);M.x=v.px;M.z=v.pz;if(c.horn>0)M.blown=clk;
+  crashes(v,t,u);derails(t);
+  if(t.drl){next();return}
+  const mv=goes(v,c),L=look;if(!L){next();return}
+  /* setting off */
+  if(u<.15){if(!M.stopped){M.stopped=true;M.still=clk}}else if(u>.6&&M.stopped){if(!M.off)M.off=clk}
+  const ready=SIM.ctl=='dcc'?Math.abs(SIM.dcc)>.05:Math.abs(c.rev)>.04&&(v.def.kind=='diesel'?c.thr>=1:c.thr>.04);
+  if(M.stopped&&(ready||u>.6)&&(clk-M.still>3||!M.begun)){const hello=!M.begun;M.begun=true;M.stopped=false;M.off=0;const long=clk-(last.go??-1e9);if(hello||!M.held&&long>(inYard()?600:75))say('go',2,()=>clearance(hello),{ttl:7,wait:.4})}
+  else if(u>.6){M.stopped=false;M.still=clk}
+  signals(v,t,u,mv,L);
+  if(L.end!=null&&u>4.5&&L.end<u*u/(2*.5)+u*6&&M.odo-M.end>400){const d0=L.end;M.end=M.odo;say('end',3,()=>look&&look.end!=null&&look.end<d0+1&&Math.abs(v.u)>4?look.end<v.u*v.u/1.6+15?`${sign()}, the track ends in ${far(look.end)}! Stop now!`:`${sign()}, the track ends in ${far(look.end)}. Time to start stopping.`:null,{ttl:4})}
+  curves(v,t,u,L);
+  if((slowT-=1)<=0||clk-slowG>.5){slowT=7;slowG=clk;half(v,t,u,mv,L)}
+  next()}
+const sigD=s=>look&&(look.sig&&look.sig.s===s?look.sig:look.sig2&&look.sig2.s===s?look.sig2:null);
+/* signals ahead: a red in time to stop for it, a red that turns green while we wait */
+function signals(v,t,u,mv,L){const M=S0,g=L.sig;
+  if(M.held){const h=M.held,d=g&&g.s===h.s?g.d:null;if(d==null)M.held=null;else if(h.s.aspect!=2){M.held=null;M.told.set(h.s,h.s.aspect);const near=d<420;if(near&&!h.set)say('green',2,()=>h.s.aspect==2||clk-(last.set??-1e9)<15?null:pick('green',[`${sign()}, signal ${sigNo(h.s)} just cleared. `,`${sign()}, there's your ${h.s.aspect?'yellow':'green'} at ${sigNo(h.s)}. `])+(h.s.aspect?'Go ahead, but be ready to stop at the next one.':'You\'re clear.'),{ttl:8,wait:.6})}
+    else if(u<.4&&clk-h.t>55&&h.again<2){h.t=clk;h.again++;say('hold',1,()=>{const w=why(h.s);return h.s.aspect==2&&w&&w.t&&w.t!==t?`${sign()}, still holding you. ${reason(h.s,t)}`:null})}}
+  if(!g)return;
+  /* the nearest red of the next two: the second one can stand close behind the first */
+  const r=g.s.aspect==2?g:L.sig2&&L.sig2.s.aspect==2?L.sig2:null;
+  if(r&&M.told.get(r.s)!==2&&u>1.6&&r.d<u*u/(2*.45)+u*9+130){const s=r.s;M.told.set(s,2);if(r!==g)M.told.set(g.s,g.s.aspect);say('red'+s.id,2,()=>{const l=sigD(s);return l&&s.aspect==2&&l.d>25?`${sign()}, signal ${sigNo(s)} is red in ${far(l.d)}. ${reason(s,t)}`:null},{ttl:7,cool:60})}
+  const s=g.s,a=s.aspect,was=M.told.get(s);
+  if(a==2){if(was===2&&!M.held)M.held={s,t:clk,again:0};return}if(was===2)M.told.set(s,a);
+  if(a==1&&was==null&&u>11&&g.d<u*14&&!(L.sig2&&L.sig2.s.aspect!=2)){M.told.set(s,1);say('yel',1,()=>{const l=look&&look.sig;return l&&l.s===s&&s.aspect==1?`${sign()}, yellow at ${sigNo(s)}. `+(s.endBlk?'The track ends past it.':'Be ready to stop at the next one.'):null},{ttl:6,cool:90})}}
+function curves(v,t,u,L){const M=S0,w=u>5?slowAhead(L,u,t):null,C=M.curve;if(C&&M.odo>C.at+90&&!w)M.curve=null;if(!w)return;const hot=w.hot;if(C&&M.odo<C.at+90&&(C.hot||!hot))return;M.curve={at:M.odo+w.d,hot};
+  say(hot?'curveh':'curve',hot?3:2,()=>{const q=look&&slowAhead(look,Math.abs(v.u),t);if(!q)return null;const n=lim5(q.s),U=Math.round(spd(Math.abs(v.u)));if(U<=n)return null;const f=q.d<45?'right in front of you':'in '+far(q.d);if(q.hot)return pick('hot',[`${sign()}, brake! ${cap(n+'')} mile an hour curve ${f}, and you're doing ${U}. That'll put you on your side.`,`${sign()}, slow down now! That curve ${f} is good for ${n}. You're doing ${U}.`]).replace(/mile an hour/,UI.kph?'kilometer an hour':'mile an hour');return pick('slow',[`${sign()}, slow curve ${f}. It's ${n} through there, and you're doing ${U}.`,`${sign()}, watch your speed. The curve ${f} is good for ${n}.`,`${sign()}, bring her down to ${n}. Slow curve ${f}.`])},{ttl:hot?3:5,cool:hot?6:40})}
+/* twice a second: vehicles and trains in the way, stations, the weather, trains on the other track */
+function half(v,t,u,mv,L){const M=S0;for(const s of [...M.told.keys()])if(!sigD(s))M.told.delete(s);
+  if(u>2.5){const D=Math.max(320,u*u/(2*.5)+u*9),R=route(t,mv,D+60),B=onRails(R,D),red=L.sig&&L.sig.s.aspect==2?L.sig.d:1e9;
+    if(B){const o=M.pass.get(B.c);if(!o||!o.two&&B.d<o.d*.42){const again=!!o;M.pass.set(B.c,again?{...o,two:true}:{d:B.d,t:clk});say('car'+(B.c.id||0),3,()=>{const q=onRails(route(t,mv,D+60),D);if(!q||q.c!==B.c||Math.abs(v.u)<1.5)return null;if(again)return pick('still',[`it's still there! ${far(q.d)}.`,`that ${kindOf(q.c)} isn't moving! ${far(q.d)}.`]).replace(/^./,x=>x.toUpperCase());const w=carWords(q);return `${sign()}, there's ${w}, ${far(q.d)} ahead! `+(q.c.wk&&q.c.wk.s!='ride'||mineCars.has(q.c)?'Slow down.':pick('lean',['Lean on that horn.','Give them the horn and get on the brakes.']))},{ttl:3})}}
+    const e=L.veh;if(e){const o=M.veh,cl=o&&o.v===e.v&&clk>o.t?(o.d-e.d)/(clk-o.t):0;if(o&&o.v===e.v){if(cl>6.5&&e.d<cl*cl/(2*.45)+cl*8&&e.d<red+40&&!(o.say>0)){o.say=1;const k=e.v.tr;say('veh',3,()=>{const l=look&&look.veh;return l&&l.v.tr===k&&Math.abs(v.u)>3?`${sign()}, there${many(k)?' are':'\'s'} ${nameOf(k)} on your track, ${far(l.d)} ahead! Get stopped.`:null},{ttl:3,cool:20})}o.d=e.d;o.t=clk}else M.veh={v:e.v,d:e.d,t:clk}}else M.veh=null}
+  if(M.pass.size>30)M.pass.clear();
+  /* small talk, only on a long quiet stretch */
+  const calmly=u>4&&!Q.length&&!on&&clk-quietT>SMALL&&!M.held;
+  if(wasRain!==ENV.rainT){wasRain=ENV.rainT;if(ENV.rainT)say('rain',1,()=>ENV.rainT&&ENV.rain>.25?`${sign()}, `+pick('rain',['it\'s raining all over my board. The rails are slick, so go easy and use your sand.','rain\'s here. Brake early and keep the sand handy.']):null,{wait:7,ttl:25,cool:240})}
+  if(!calmly)return;
+  for(const o of OBJ.list)if(o.kind=='station'&&o.name&&hyp(o.x-v.px,o.z-v.pz)<130){if(clk-(M.st.get(o)??-1e9)>420){M.st.set(o,clk);const T=ENV.time%24,h=T|0,m=(T%1)*60|0,tm=(h%12||12)+':'+String(m).padStart(2,'0');say('os',0,()=>pick('os',[`I've got you by ${o.name} at ${tm}, {me}. Looking good.`,`{me} by ${o.name}, ${tm}. Got you on the sheet.`]).replace('{me}',sign()),{ttl:5})}return}
+  for(const q of TRAINS){if(q===t||!q.name||q.ai.mode!='drive'||q.drl)continue;const l=leadOf(q);if(!l||l.px==null||Math.abs(l.u)<4||M.st.has(q)&&clk-M.st.get(q)<900)continue;const d=hyp(l.px-v.px,l.pz-v.pz);if(d>620||d<180)continue;const dx=(l.px-v.px)/d,dz=(l.pz-v.pz)/d,X=trackDir(v),Y=trackDir(l);if(X[0]*dx+X[1]*dz<.75||Y[0]*dx+Y[1]*dz>-.75)continue;if(L.veh&&L.veh.v.tr===q)continue;const A=route(t,mv,1500).P,E=route(q,Math.sign(l.u),900).P;if(q.cars.some(c=>A.has(c.loc.seg.id))||[...E.keys()].some(k=>A.has(k)))continue;M.st.set(q,clk);say('meet',0,()=>`${sign()}, ${pick('meet',[`${nameOf(q)} is coming at you on the other track. Give them a wave.`,`you'll meet ${nameOf(q)} in a minute. They've got their own track.`])}`,{ttl:4});return}
+  if(clk-(M.ch||0)>330&&u>9&&Math.random()<.02){M.ch=clk;const T=ENV.time%24,n=Math.round(spd(u)),P=[];const s=L.sig;
+    if(T>=22||T<4)P.push('quiet night. Just you, me and the coffee.');if(T>=5&&T<8)P.push('morning. You\'re up early.');if(v.type=='bigboy')P.push('I can hear that Big Boy from here, and I\'m not even near the window.');if(t.mass>1.5e6)P.push(`that's ${(Math.round(t.mass/(UI.kph?1e5:90718))*100).toLocaleString('en-US')} tons you\'re dragging. Take your time.`);if(s&&s.s.aspect==0)P.push('nothing but green on my board. Nice work.');if(n>=55&&!UI.kph)P.push(`${n} miles an hour. Somebody's in a hurry.`);
+    if(P.length)say('chat',0,()=>`${sign()}, ${pick('chat'+P.length,P)}`,{ttl:4})}}
+const trackDir=v=>{const p=at(v.loc.seg,v.loc.s,{}),s=v.loc.d*Math.sign(v.u||1);return[p.tx*s,p.tz*s]};
+/* a road vehicle that has just met the player's train */
+function crashes(v,t,u){for(const w of WRK.W){if(wkSeen.has(w)||w.s!='live'){if(w.s!='live')wkSeen.add(w);continue}wkSeen.add(w);if(u<.4||!w.c||w.c.x==null)continue;let near=false;for(const q of t.cars){if(q.px==null)continue;const R=q.def.len/2+7;if(Math.abs(q.px-w.c.x)<R&&Math.abs(q.pz-w.c.z)<R&&hyp(q.px-w.c.x,q.pz-w.c.z)<R&&Math.abs((q.py||0)-w.c.y)<6){near=true;break}}if(!near)continue;
+    const o=S0.pass.get(w.c);S0.hits.push({c:w.c,own:mineCars.has(w.c),warned:!!o&&clk-o.t<40});for(let i=Q.length;i--;)if(/^car/.test(Q[i].k))Q.splice(i,1);say('hit',2,tease,{wait:1.6,ttl:14})}}
+function derails(t){for(const W of DRL.WR){if(drlSeen.has(W))continue;drlSeen.add(W);const k=W.t;if(k===t){Q.length=0;S0.off2=true;say('drl',3,()=>t.drl?`${sign()}, `+pick('drl',['my board says you\'re in a field. Is that right?','you just fell off my board. Everybody all right up there?','that\'s not where I left the track. Sit tight.']):null,{wait:2.2,ttl:12})}else{const lead=leadOf(k);if(!lead||lead.px==null||hyp(lead.px-S0.x,lead.pz-S0.z)>2600)continue;say('drlo',2,()=>k.drl?`${sign()}, ${nameOf(k)} just came off the rails. Watch for ${many(k)?'them':'it'}.`:null,{wait:1.5,ttl:15,cool:30})}}
+  if(S0.off2&&!t.drl){S0.off2=false;S0.begun=true;last.go=clk;say('back',2,()=>t.drl?null:`${sign()}, `+pick('back',['you\'re back on the rails. We\'ll say that never happened.','there you are, back on my board. Slower this time?']),{wait:1.5,ttl:12})}}
+/* things the game already tells the player in a line at the top */
+{const f=toast;toast=function(t,ms){if(!own&&!QUIET&&typeof t=='string'&&S0&&!busy())try{heard(t)}catch(e){console.warn('dispatcher',e)}return f(t,ms)}}
+function heard(t){let m;
+  if(t=='You passed a stop signal'){S0.held=null;say('ran',2,()=>`${sign()}, `+pick('ran',['that one was red. Red means me saying no.','you just went by a red signal. I\'m going to pretend I was looking away.','that signal was red. It\'s the one at the top of the list of things not to do.']),{wait:.8,cool:25})}
+  else if(t=='Dispatcher has set the road ahead for you'){if(S0.held)S0.held.set=1;say('set',2,()=>`${sign()}, `+pick('set',['I\'ve lined that switch for you. Keep coming.','your road is set. You\'re welcome.','switch is lined. Bring her on through.']),{wait:.5,cool:30})}
+  else if(m=/^Into the buffers at ([\d.]+) mph/.exec(t)){const q=+m[1];say('buf',2,()=>`${sign()}, `+(q>8?pick('bufh',['that\'s what the buffers are for, but they don\'t enjoy it.','that was the end of the track. You found it with your nose.']):'that\'s the end of the track. Nice and gentle, too.'),{wait:1.2,cool:25})}
+  else if(m=/^Hard coupling at ([\d.]+)/.exec(t))say('hard',1,()=>`${sign()}, `+pick('hard',['easy! Everybody in the yard heard that one. Under 4 next time.','that\'s a coupling, not a tackle. Keep it under 4.']),{wait:1,cool:60});
+  else if(/^Blocked: another train/.test(t))say('blk',1,()=>`${sign()}, there's another train hanging over your track. Back off and give it room.`,{wait:.6,cool:60});
+  else if(/^Tipping! /.test(t))say('tip',3,()=>`${sign()}, you're tipping! Ease off, ease off!`,{ttl:2,cool:12})}
+
+/* ---------- calling the dispatcher ---------- */
+let callT=-9;
+function call(){if($('top').hidden||SIM.mode!='driver')return;if(SET.mode=='off'){toast('The dispatcher is off. Menu, Settings turns it on');return}if(busy()||!S0||pc()-callT<.7)return;callT=pc();VO.bad=0;if(on&&on.p>=3)return;SND.init();hush(true);for(let i=Q.length;i--;)if(Q[i].p<3)Q.splice(i,1);S0.begun=true;if(Math.abs(SIM.player.u)<.3)last.go=clk;quietT=clk-9;say('call',2,()=>report(),{ttl:4})}
+addEventListener('keydown',e=>{if(e.code!='Digit5'||e.repeat||e.shiftKey||e.ctrlKey||e.metaKey||e.altKey)return;if(e.target.matches&&e.target.matches('input,textarea,select'))return;if(!$('modal').hidden||$('top').hidden||CAM.mode==5)return;call()});
+{const f=buildDesk;buildDesk=function(){f();if(SET.mode=='off'||!$('mbtns')||$('bRadio'))return;const b=document.createElement('button');b.className='b';b.id='bRadio';b.textContent='Radio';b.title='Call the dispatcher (5)';b.addEventListener('click',()=>{b.blur();call()});$('mbtns').append(b)}}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)quiet()});addEventListener('pagehide',stopVoice);
+
+/* ---------- settings and help. Both boxes are opened from several places, so the lines go in where a box is opened ---------- */
+function setMode_(m){SET.mode=m;keep();VO.bad=0;if(m!='voice')quiet();if(m=='off'){const b=$('bRadio');b&&b.remove()}else if(SIM.player&&SIM.mode=='driver')buildDesk();if(m=='voice')sample()}
+function sample(){if(!SND.on||SND.vol<=.02||typeof SpeechSynthesisUtterance=='undefined')return;SND.init();quiet();const t='This is Cold Hollow dispatch. How do you hear me?';const m={p:2,say:t};stopVoice();utter(m)}
+function rows(){const V=voices(),d=document.createElement('div');d.id='dset';const none=SET.mode=='voice'&&!V.length;
+  d.innerHTML=`<div class="sl"><div>Dispatcher<small>${none?'This browser has no voice, so you get captions':'Talks to you on the cab radio. Press 5 to call'}</small></div><div class="rw">${[['voice','Voice'],['text','Captions'],['off','Off']].map(q=>`<button class="b${SET.mode==q[0]?' on':''}" data-dm="${q[0]}">${q[1]}</button>`).join('')}</div></div>`+(SET.mode=='voice'&&V.length>1?`<div class="sl"><div>Dispatcher's voice</div><select id="dvo" aria-label="Dispatcher's voice">${V.map(v=>`<option value="${esc(v.voiceURI)}"${v===voice()?' selected':''}>${esc(v.name.replace(/^Microsoft /,'').replace(/ - .*$/,''))}</option>`).join('')}</select></div>`:'');
+  d.querySelectorAll('[data-dm]').forEach(b=>b.addEventListener('click',()=>{setMode_(b.dataset.dm);const n=rows();d.replaceWith(n);const q=n.querySelector('[data-dm='+SET.mode+']');q&&q.focus({preventScroll:true})}));const s=d.querySelector('#dvo');if(s)s.addEventListener('change',()=>{SET.voice=s.value;keep();sample()});return d}
+{const f=openBox;openBox=function(h){f(h);if(typeof h!='string')return;const B=$('box');if(h.startsWith('<h2>Settings</h2>')){const L=B.querySelectorAll('.sl');if(L.length)L[L.length-1].after(rows())}
+  else if(h.includes('Driver keys</h3>')){const G=B.querySelector('.keys');if(G){const d=document.createElement('div'),k=[...G.children].find(x=>{const b=x.querySelector('b');return b&&b.textContent=='J'});d.innerHTML='<span>Call the dispatcher (in the train)</span><b>5</b>';k?k.before(d):G.append(d)}}}}
+{const f=closeBox;closeBox=function(){if(VO.u&&!on)stopVoice();return f.apply(this,arguments)}}
+{const f=deskTick;deskTick=function(now){f(now);if(!now)tick()}}
+const LOG=[];
+return{SET,VO,LOG,Q,say,call,report:()=>S0?report():null,voices,voice,num,far,quiet,get on(){return on},get S(){return S0},get clk(){return clk},route,onRails,why}})();
+/* <<< DISPATCHER ADD-ON */
+
 /* =====================================================================
    START-UP AND MAIN LOOP
    ===================================================================== */
