@@ -2961,11 +2961,11 @@ k.iron.cham(X-e*.05,1.74,-.62,.12,.2,.26,'#2b2f31',.015);k.iron.pipe([[X+e*.02,1
     const S=cab=='high'?[[w,dk],[w,roofR],[w*.97,roofR+.09],[w*.86,roofR+.19],[w*.62,roofR+.27],[w*.3,y1+.02],[0,y1+.04]]:cab=='std'?[[w,dk],[w,roofR-.04],[w*.50,y1-.03],[0,y1+.012]]:[[w,dk],[w,roofR],[w*.74,y1-.045],[w*.4,y1+.012],[0,y1+.025]];
     const Fc=bodySide(q,xsC,S,wn.map(a=>[a[0],a[1],sill,hd]),{inner:IN,cre:.96});for(const z of [-1,1]){if(T.sl)q.skin.cham(cm,hd+.03,z*(w+.15),ln-.7,.016,.25,W,.005,z*.50);else{q.iron.cham(cm,hd+.07,z*(w+.12),ln-.4,.02,.24,'#26292b',.006,z*.16);for(const u of [-.44,0,.44])q.iron.beam([cm+u*(ln-.4),hd-.10,z*(w-.02)],[cm+u*(ln-.4),hd+.062,z*(w+.17)],.03,.018,'#26292b')}q.iron.cham(cm,sill-.03,z*(w+.045),ln-.6,.035,.09,'#33383a',.01);}
     // rear wall with side windows, roof lip
-    const wall=(x,dir,hy)=>{const R=[[dk,dir*x,w,w,0],[sill+.12,dir*x,w,w,0],[hd,dir*x,w,w,0],[roofR,dir*x,w,w,0]],zi=(hw+.08)/w;cabFace(q,dir*x,dir,R,[zi,.94,1],{win:[[zi,.94,sill+.12,hd]],inner:IN});capEnd(q,Fc.filter(p=>p[1]>=roofR-.01),x,dir)};
-    const cr=()=>{const F1=Fc.filter(p=>p[1]>=roofR-.01);capEnd(q,F1,cabF,1);capEnd(q,F1,cabB,-1)};
+    const wall=(x,dir,hy)=>{const R=[[dk,dir*x,w,w,0],[sill+.12,dir*x,w,w,0],[hd,dir*x,w,w,0],[roofR,dir*x,w,w,0]],zi=(hw+.08)/w;cabFace(q,dir*x,dir,R,[zi,.94,1],{win:[[zi,.94,sill+.12,hd]],inner:IN});capEnd(q,Fc.filter(p=>p[1]>=roofR-.05),x,dir)};
+    const cr=()=>{const F1=Fc.filter(p=>p[1]>=roofR-.05);capEnd(q,F1,cabF,1);capEnd(q,F1,cabB,-1)};
     if(mid){for(const [x,dir] of [[cabF,1],[cabB,-1]]){const hq=(dir>0?hh:T.hhR||hh)+.08,R=[[dk,dir*x,w-.12,w,.0],[hq,dir*x,w-.12,w,.0],[hd,dir*x-.0,w-.12,w,.0],[roofR,dir*x,w-.12,w,0]];cabFace(q,dir*x-.3,dir,R,[.05,.95,1],{win:[[.05,.95,hq,hd]],inner:IN})}cr();for(const [x,dir] of [[cabF,1],[cabB,-1]])for(const z of [-1,1])dir>0&&wiper(q,x,hh+.12,z*.8,z)}
     else{wall(cabB,-1);
-      if(T.sl){const x=cabF,cw=w-.02;cabFace(q,x,1,[[3.55,x+.38,1.42,cw,.14,.16],[GEN.wy,x+.33,1.42,cw,.14,.16],[GEN.yt,x+.14,1.42,cw,.11,.14],[roofR,x+.13,1.42,cw,.10,.14]],[.045,.955,1],{win:[[.045,.955,GEN.wy,GEN.yt]],nc:1,rd:0,sw:w,inner:IN,cre:.985});cr();q.matte.box((cabB+cabF)/2+.02,roofR-.02,0,ln-.06,.02,2*w-.10,'#54595a');(T.nose=='ge'?geNose:aceNose)(k,q,T,{x,N:nz,H,dk,cw,D,W,roofR,S})}
+      if(T.sl){const x=cabF,cw=w-.02;cabFace(q,x,1,[[3.55,x+.38,1.42,cw,.14,.16],[GEN.wy,x+.33,1.42,cw,.14,.16],[GEN.yt,x+.14,1.42,cw,.11,.14],[roofR,x+.13,1.42,cw,.10,.14]],[.045,.955,1],{win:[[.045,.955,GEN.wy,GEN.yt]],nc:1,rd:0,sw:w,inner:IN,cre:.985});cr();q.matte.box((cabB+cabF)/2+.02,roofR-.02,0,ln-.06,.02,2*w-.10,'#54595a');{const a=x-.02,Y=roofR+.001;q.skin.quad([a,Y,1.42],[x+.13,Y,1.42],[x+.13,Y,-1.42],[a,Y,-1.42],W);q.skin.quad([a,Y,cw],[x+.03,Y,cw],[x+.13,Y,1.42],[a,Y,1.42],W);q.skin.quad([a,Y,-1.42],[x+.13,Y,-1.42],[x+.03,Y,-cw],[a,Y,-cw],W)}(T.nose=='ge'?geNose:aceNose)(k,q,T,{x,N:nz,H,dk,cw,D,W,roofR,S})}
       else{const zi=cab=='std'?0:hw+.08,R=[[dk,cabF,w,w,0],[3.06,cabF,w,w,0],[hd+.08,cabF,w,w,0],[roofR,cabF,w,w,0]];
         if(cab=='std'){R[1][0]=3.32;R.splice(1,0,[2.84,cabF,w,w,0]);cabFace(q,cabF,1,R,[.035,.56,.72,.93,1],{win:[[.035,.56,3.32,hd+.08],[.72,.93,2.84,hd+.08]],inner:IN});cr();spartanFace(k,q,T,{cabF,nz,dk,hd,w,D,W});
           }
@@ -11950,6 +11950,8 @@ function sign(k,name,c,w,n,up=[0,1,0],mat='cbS',lift=.0015,turn=0){if(FAR)return
 const SH=new Map(),W0=new V3(),W1=new V3(),W2=new V3();
 /* cut a list of triangles with a plane: p[ax]*s >= at*s stays */
 function cut(L,ax,at,s){const o=[];for(const t of L){const d=t.map(p=>(p[ax]-at)*s),n=d.filter(v=>v>=-1e-6).length;if(n==3){o.push(t);continue}if(!n)continue;const q=[];for(let i=0;i<3;i++){const j=(i+1)%3,a=t[i],b=t[j];if(d[i]>=0)q.push(a);if(d[i]>=0!=d[j]>=0){const u=d[i]/(d[i]-d[j]);q.push(a.map((v,c)=>v+(b[c]-v)*u))}}for(let i=1;i<q.length-1;i++)o.push([q[0],q[i],q[i+1]])}return o}
+/* the same with a plane that stands at a slant: p.n >= d stays */
+function cutP(L,x,y,z,d0){const o=[];for(const t of L){const d=t.map(p=>x*p[0]+y*p[1]+z*p[2]-d0),n=d.filter(v=>v>=-1e-6).length;if(n==3){o.push(t);continue}if(!n)continue;const q=[];for(let i=0;i<3;i++){const j=(i+1)%3,a=t[i],b=t[j];if(d[i]>=0)q.push(a);if(d[i]>=0!=d[j]>=0){const u=d[i]/(d[i]-d[j]);q.push(a.map((v,c)=>v+(b[c]-v)*u))}}for(let i=1;i<q.length-1;i++)o.push([q[0],q[i],q[i+1]])}return o}
 const area=t=>{W1.set(t[1][0]-t[0][0],t[1][1]-t[0][1],t[1][2]-t[0][2]);W2.set(t[2][0]-t[0][0],t[2][1]-t[0][1],t[2][2]-t[0][2]);return W1.cross(W2).length()/2},edge=(a,b)=>hyp(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
 /* halve the long edges until none is longer than m; both sides of an edge are cut the same, so no gaps open */
 function fine(L,m){let go=true,g=0;while(go&&g++<7){go=false;const o=[];for(const t of L){let b=0,e=0;for(let i=0;i<3;i++){const l=edge(t[i],t[(i+1)%3]);if(l>e+1e-7){e=l;b=i}}if(e<=m){o.push(t);continue}go=true;const A0=t[b],B0=t[(b+1)%3],C0=t[(b+2)%3],Q=A0.map((v,i)=>(v+B0[i])/2);o.push([A0,Q,C0],[Q,B0,C0])}L=o}return L}
@@ -11962,6 +11964,11 @@ function shell(type,xr,dy,xf){const id=type;let S=SH.get(id);if(S)return S;const
   {/* moved into the room along the mean of the normals that meet at each corner, so that no seam opens */const Q=new Map(),ky=p=>Math.round(p[0]*500)+'_'+Math.round(p[1]*500)+'_'+Math.round(p[2]*500);for(const t of L)for(const p of t){const k=ky(p);let a=Q.get(k);if(!a)Q.set(k,a=[]);if(!a.some(n=>n[0]*p[3]+n[1]*p[4]+n[2]*p[5]>.9995))a.push([p[3],p[4],p[5]])}
     L=L.map(t=>t.map(p=>{const n=[p[3],p[4],p[5]],near=Q.get(ky(p)).filter(q=>q[0]*n[0]+q[1]*n[1]+q[2]*n[2]>.35);let m=[0,1,2].map(i=>near.reduce((a,q)=>a+q[i],0)),l=hyp(...m)||1;m=m.map(v=>v/l);const k=off/mx(.55,m[0]*n[0]+m[1]*n[1]+m[2]*n[2]);return[p[0]+m[0]*k,p[1]+m[1]*k,p[2]+m[2]*k,...n]}))}
   L=cut(L,0,xr,1);L=cut(L,1,1.99,1);
+  /* the front wall ends at the side walls and under the roof: its corners stood out through the roof edge */
+  if(off<.02){const pl=[];for(const t of L){if(A(t[0][3])>.05||t[0][4]>.1||t[0][4]<-.1&&t[0][1]<3.3||area(t)<.03)continue;const n=t[0].slice(3),d=n[0]*t[0][0]+n[1]*t[0][1]+n[2]*t[0][2];if(!pl.some(q=>A(q[3]-d)<.002&&A(q[1]-n[1])+A(q[2]-n[2])<.01))pl.push([...n,d])}
+    const X=mx(...L.map(t=>mx(t[0][0],t[1][0],t[2][0]))),fr=t=>A(t[0][3])>.95&&t[0][0]>X-.12;let F_=L.filter(fr);L=L.filter(t=>!fr(t));for(const q of pl)if(!F_.length||F_.some(t=>t.some(p=>q[0]*p[0]+q[1]*p[1]+q[2]*p[2]<q[3]-.004)))F_=cutP(F_,q[0],q[1],q[2],q[3]-.004);L.push(...F_);
+    /* and the side walls end under the slope of the roof */
+    const sd=t=>A(t[0][5])>.95&&mx(t[0][1],t[1][1],t[2][1])>3.3;let G_=L.filter(sd);L=L.filter(t=>!sd(t));for(const q of pl)if(q[1]<-.3)G_=cutP(G_,q[0],q[1],q[2],q[3]-.004);L.push(...G_)}
   e.traverse(m=>{if(m.name!='glass'||!m.geometry)return;for(const q of loops(m,iv.clone().multiply(m.matrixWorld))){if(q.c.x<xr-.25)continue;for(const v of q.L)v.y+=dy;q.c.y+=dy;panes.push(q)}});
   S={L,panes,xr,dy,off};S.hit=(o,d)=>ray(L,o,d);SH.set(id,S);return S}
 /* outlines of flat glass: a list of loops with their normals */
@@ -12093,6 +12100,9 @@ const PAL={gp9:{st:'old',lo:'#5b7a66',in:'#a3b09c',ce:'#d2d0c0',seat:'#5e3a22',s
 function room(v,g,k,type,xr,xf,dy){const S=shell(type,xr,dy),h=(o,d)=>S.hit(o,d),ZW={},R={k,g,v,S,xr,xf,dy,hit:h};
   R.zw=y=>{const q=Math.round(y*200);if(ZW[q]!=null)return ZW[q];const a=h([xr+.05,y,0],[0,0,1]);return ZW[q]=a?a.d:1.3};
   R.yc=(x,z)=>{const a=h([x,3.02,z],[0,1,0]);return a?a.p[1]:4.2};
+  /* half width at a point along the cab, for sides that curve in towards the nose */
+  R.zx=(x,y)=>{const a=h([x,y,0],[0,0,1]);return a?mn(a.d,R.zw(y)):R.zw(y)};R.cur=A(R.zx(xf-.02,2.6)-R.zw(2.6))>.01;
+  R.along=(b,x0,x1,y,in_,w,ht,col)=>{const n=12;for(const s of [-1,1]){const P=[];for(let i=0;i<=n;i++){const x=lerp(x0,x1,1-(1-i/n)**1.6);P.push([x,y,s*(R.zx(x,y)-in_)])}for(let i=0;i<n;i++)if(P[i+1][0]-P[i][0]>.002)b.beam(P[i],P[i+1],w,ht,col)}};
   R.front=(y,z)=>{const a=h([xf-.35,y,z],[1,0,0]);return a?a.p[0]:null};
   /* outline of the room across x, clockwise from the floor on the +z side */
   R.sect=(x,y0=1.99,n=110)=>{const o=[];const c=2.95;for(let i=0;i<=n;i++){const a=-.02+(PI+.04)*i/n,d=[0,S1(a),C1(a)],q=h([x,c,0],d);if(q&&q.p[1]>y0)o.push([q.p[2],q.p[1]])}const z=o.length?o[0][0]:1.3,m=[];for(const y of [y0,y0+.3,y0+.6])if(y<c-.05)m.push([(h([x,y+.02,0],[0,0,1])||{p:[0,0,z]}).p[2],y]);return[...m,...o,...m.map(p=>[-p[0],p[1]]).reverse()]};
@@ -12110,9 +12120,9 @@ function lining(R,P,o){const {k,S,xr,xf}=R,c=k.get('cbP'),H=k.get('cbH'),yd=2.60
   // the front wall above the windows, on the cabs with a flat front
   if(!o.open){const tp=S.panes.filter(q=>q.c.x>xf-.2&&A(q.n.x)>.5).reduce((a,q)=>mx(a,...q.L.map(p=>p.y)),0)+.040,Q=R.sect(xf-.03),up=[[R.zw(tp)>1.7?1.3:R.zw(tp),tp],...Q.filter(p=>p[1]>tp+.01)];const e=(R.hit([xf-.03,tp,0],[0,0,1])||{d:1.4}).d;up[0][0]=e;up.push([-e,tp]);sheet(c,[xf+.012,0,0],[0,0,1],V,[-1,0,0],up,[],.014,P.fr||P.in,0)}
   // floor
-  const m=(xr+xf)/2,ln=xf-xr;k.get('cbF').box(m,1.985,0,ln+.01,.044,2*R.zw(2.1)+.01,P.fl||'#5a5d5c');
+  const m=(xr+xf)/2,ln=xf-xr;if(R.cur){const o=[];for(let i=0;i<=14;i++){const x=lerp(xr-.005,xf+.005,1-(1-i/14)**1.6);o.push([R.zx(mn(x,xf-.01),2.1)+.005,x])}sheet(k.get('cbF'),[0,1.963,0],[0,0,1],[1,0,0],[0,1,0],[...o,...o.map(p=>[-p[0],p[1]]).reverse()],[],.044,P.fl||'#5a5d5c')}else k.get('cbF').box(m,1.985,0,ln+.01,.044,2*R.zw(2.1)+.01,P.fl||'#5a5d5c');
   // chair rail, wall foot
-  for(const s of [-1,1]){const z=R.zw(yd);k.matte.cham(m,yd,s*(z-.005),ln,.030,.018,P.rail,.006);k.matte.cham(m,2.055,s*(R.zw(2.06)-.006),ln,.10,.014,BK,.005)}k.matte.cham(xr+.006,yd,0,.018,.030,2*R.zw(yd),P.rail,.006);k.matte.cham(xr+.006,2.055,0,.014,.10,2*R.zw(2.06),BK,.005);
+  if(R.cur){R.along(k.matte,xr,xf-.004,yd,.005,.018,.030,P.rail);R.along(k.matte,xr,xf-.004,2.055,.006,.014,.10,BK)}else for(const s of [-1,1]){const z=R.zw(yd);k.matte.cham(m,yd,s*(z-.005),ln,.030,.018,P.rail,.006);k.matte.cham(m,2.055,s*(R.zw(2.06)-.006),ln,.10,.014,BK,.005)}k.matte.cham(xr+.006,yd,0,.018,.030,2*R.zw(yd),P.rail,.006);k.matte.cham(xr+.006,2.055,0,.014,.10,2*R.zw(2.06),BK,.005);
   // windows
   if(!FAR)frames(R,P,o)}
 /* thin round bead along an open line */
@@ -12129,7 +12139,7 @@ function frames(R,P,o){const {k,S,xr,xf}=R,ctr=new V3((xr+xf)/2,3.3,0),W=S.panes
 /* raised, screwed-on sheet that follows a side wall */
 function wallSheet(R,s,x0,x1,y0,y1,col,o={}){const {k}=R,z0=R.zw(y0),z1=R.zw(y1),zm=R.zw((y0+y1)/2),z=mn(z0,z1,zm),t=o.t||.008;if(mx(z0,z1,zm)-z>.02)return;const c=k.get(o.m||'cbP'),O=rnd([[x0,y0],[x1,y0],[x1,y1],[x0,y1]],0,o.r||.025,4);sheet(c,[0,0,s*(z+.002)],[s>0?-1:1,0,0],[0,1,0],[0,0,-s],O.map(p=>[s>0?-p[0]:p[0],p[1]]),[],t,col,.003);if(!FAR&&o.sc!==0)for(const X of [x0+.025,x1-.025])for(const Y of [y0+.025,y1-.025])k.steel.riv(X,Y,s*(z+.002-t),s>0?'Z':'z',.0055,'#868a86')}
 /* bows across the ceiling */
-function bows(R,xs,w,h,col,z1){const {k}=R,c=k.get('cbP');for(const x of xs){let Z=z1||R.zw(3.0)-.03;while(Z>.3&&R.yc(x,Z)<R.yl)Z-=.01;const P=[];for(let i=0;i<=20;i++){const z=-Z+2*Z*i/20;P.push([x,R.yc(x,z)-h/2+.004,z])}for(let i=0;i<20;i++)c.beam(P[i],P[i+1],w,h,col);if(!FAR)for(const i of [0,20])k.steel.cham(x,P[i][1]-.002,P[i][2],w+.030,.012,.034,SR,.004)}}
+function bows(R,xs,w,h,col,z1){const {k}=R,c=k.get('cbP');for(const x of xs){let Z=z1||R.zw(3.0)-.03;while(Z>.3&&!(R.hit([x,3.02,Z],[0,1,0])&&R.yc(x,Z)>=R.yl))Z-=.01;/* where the side curves in, the bow ends sooner */const P=[];for(let i=0;i<=20;i++){const z=-Z+2*Z*i/20;P.push([x,R.yc(x,z)-h/2+.004,z])}for(let i=0;i<20;i++)c.beam(P[i],P[i+1],w,h,col);if(!FAR)for(const i of [0,20])k.steel.cham(x,P[i][1]-.002,P[i][2],w+.030,.012,.034,SR,.004)}}
 /* ---------- the diesels ---------- */
 function newDiesel(v,g,k,H){const type=v.type,T=DM[type],P=PAL[type]||PAL.sd40,{gauge,lever}=H,F=T.F,Bk=T.B,w=T.w,wide=T.cab=='wide'||T.nose=='uk'||T.nose=='cx',hiH=['high','end'].includes(T.cab),dy=T.dbl?.45:T.cab=='mid'?-.30:T.sl?2.98-T.sl:0,ez=hiH?1.16:T.dbl?.70:.86,top=T.y1-.2+dy,DK='#1d2123';
   kit(k);g.position.y=-dy;CAB.eye=new V3(mx(Bk+.40,F-1.46),(T.nose=='ace'?3.57:T.sl?3.50:3.43)-dy,ez);CAB.look={yaw:wide?-.05:-.14,pitch:T.nose=='ace'?-.26:T.sl?-.21:-.24};CAB.glow=null;CAB.glass=null;
@@ -12146,7 +12156,7 @@ function newDiesel(v,g,k,H){const type=v.type,T=DM[type],P=PAL[type]||PAL.sd40,{
     k.matte.cham(xf-.006,2.055,0,.014,.10,2*zf(2.06)-.01,BK,.005)}
   else k.matte.cham(xf-.006,2.055,0,.014,.10,2*R.zw(2.06)-.01,BK,.005);
   /* arm rests under the side windows: the same height and place as before */
-  const nr=hiH?.115:.19;for(const s of [-1,1]){/* where a desk stands at the window, the arm rest stops at its edge */const xe=mn(xf-.255,R.wide?s>0?F-.958:st=='euro'?F-.655:F-.785:9e9),xs=xr+.255,L=xe-xs,m=(xe+xs)/2;cush(cV,m,2.935,s*(R.zw(2.93)-.004-nr/2),L/2,.035,nr/2,P.arm||'#23282a',{e:.22,nu:20,nv:10});if(!FAR)for(let i=0;i<4;i++){const x=m-L*.42+i*L*.28;k.steel.plate&&k.steel.beam([x,2.905,s*(R.zw(2.9)-nr*.75)],[x,2.76,s*(R.zw(2.76)-.006)],.014,.012,SR)}}
+  const nr=hiH?.115:.19;for(const s of [-1,1]){/* where a desk stands at the window, the arm rest stops at its edge */const xe=mn(xf-.255,R.wide?s>0?F-.958:st=='euro'?F-.655:F-.785:hiH&&s>0?F-.612:9e9),xs=xr+.255,L=xe-xs,m=(xe+xs)/2;cush(cV,m,2.935,s*(R.zw(2.93)-.004-nr/2),L/2,.035,nr/2,P.arm||'#23282a',{e:.22,nu:20,nv:10});if(!FAR)for(let i=0;i<4;i++){const x=m-L*.42+i*L*.28;k.steel.plate&&k.steel.beam([x,2.905,s*(R.zw(2.9)-nr*.75)],[x,2.76,s*(R.zw(2.76)-.006)],.014,.012,SR)}}
   /* unit heaters low on both walls, ahead of the seats */
   for(const s of [-1,1]){const x=xf-.50,z=s*R.zw(2.3);heater(k,x,2.36,z,.56,.40,.115,s,P.box);if(!FAR){const a=xr+.12,b=x-.33;if(b-a>.3)wallSheet(R,s,a,b,2.14,2.56,P.lo,{});}}
   if(st=='wide')wideCab(R,H);else if(st=='euro')euroCab(R,H);else standCab(R,H);
@@ -12171,10 +12181,10 @@ function standCab(R,{gauge,lever}){const {k,g,v,xr,xf,P,ez,F,Bk,w,top,st,open}=R
   extinguisher(k,xr+.115,2.008,-zR+.17);
   vest(k,xr+.004,full?3.55:3.02,full?1.12:1.21,0);if(full){hardhat(k,xr+.17,3.448,.66,'#e8e4d8');sign(k,'speed',[xr,3.42,-1.06],.22,[1,0,0])}else hardhat(k,xr+.12,3.44,.66,old?'#c9a23a':'#e8e4d8');
   // ceiling
-  if(old||full){bows(R,[xr+.36,m,xf-.40].slice(0,full?3:3),.030,.022,P.ce=='x'?P.ce:'#c3c2b2');dome(R,m+.22,0,.085,old)}else{tube(R,m-.36,m+.36,0);for(const x of [xr+.24,xf-.30])bows(R,[x],.022,.012,'#b9b9ae')}
+  if(old||full){bows(R,full?[xr+.36,xf-.92]:[xr+.36,m,xf-.40],.030,.022,P.ce=='x'?P.ce:'#c3c2b2');dome(R,m+.22,0,.085,old)}else{tube(R,m-.36,m+.36,0);for(const x of [xr+.24,xf-.30])bows(R,[x],.022,.012,'#b9b9ae')}
   // sun visors above the front windows
   if(!FAR){const L=R.S.panes.filter(q=>q.c.x>m&&A(q.n.x)>.5);for(const q of L){const z0=mn(...q.L.map(p=>p.z)),z1=mx(...q.L.map(p=>p.z)),y1=mx(...q.L.map(p=>p.y)),x1=mx(...q.L.map(p=>p.x));if(z1-z0<.25)continue;visor(R,y1+.10,(z0+z1)/2+(full?-(z0+z1)/2*.06:0),mn(.62,z1-z0-.04),'#2c3a35')}}
-  overhead(R,F-.34,ez-.62);
+  overhead(R,F-(full?.41:.34),ez-.62);
   /* seats */
   chair(k,F-1.34,ez+.02,{kind:old||full?'old':'mid',col:P.seat,sh:P.sh,arms:hiH?[-1]:[-1,1],hw:.245});chair(k,F-1.34,-ez-.02,{kind:old||full?'old':'mid',col:P.seat,sh:P.sh,arms:hiH?[1]:[-1,1],hw:.245});
   /* the stand */
@@ -12193,9 +12203,10 @@ function standCab(R,{gauge,lever}){const {k,g,v,xr,xf,P,ez,F,Bk,w,top,st,open}=R
   lever('tb',-.06,3.075,-.41,{type:'swing',len:.23,a:[.7,-.7],v:[0,1],col:'#a3301f',metal:'#c0a463',label:'TRAIN',lx:-.0115,ly:-.035,lw:.085},S);lever('ib',-.06,2.895,-.41,{type:'swing',len:.20,a:[.7,-.7],v:[0,1],col:'#3f6b46',metal:'#c0a463',label:'ENGINE',lx:-.0065,ly:-.02,lw:.085},S);
   const gx=-.055,G=(y,z,r,o)=>gauge(gx+(y-3.24)*.16,y,z,r,{dark:1,tilt:-.16,...o},S);G(3.335,.215,.082,{min:0,max:80,n:4,label:'MPH',get:[()=>A(v.u)*MPH]});G(3.335,.02,.082,{min:0,max:1500,n:5,red:1050,label:'LOAD\nAMPS',get:[()=>v.di.amps]});G(3.335,-.175,.082,{min:0,max:120,n:6,label:'PIPE\nCYL',get:[()=>v.brk.bp,()=>v.cylShow||0]});G(3.165,.235,.054,{min:0,max:1200,n:4,label:'RPM',get:[()=>v.di.rpm]});G(3.165,.105,.054,{min:0,max:200,n:4,red:150,label:'°C',get:[()=>v.di.temp]});
   CAB.slip=new THREE.Mesh(new THREE.SphereGeometry(.018,14,8),new THREE.MeshBasicMaterial({color:0x331008}));CAB.slip.position.set(-.040,3.165,-.03);S.add(CAB.slip);{const q=decal('WHEEL SLIP',.10,.022,{col:'#d9d4c4',px:192,clean:true});q.rotation.y=-PI/2;q.rotation.order='YXZ';q.rotation.x=-.16;q.position.set(-.0445,3.128,-.03);S.add(q)}{const q=new Kit();for(const [z,c] of [[-.12,'#7a5a1a'],[-.19,'#235a2c'],[-.26,'#2c4f7a']])q.gloss.lat([[0,0],[.016,0],[.016,.008],[.011,.018],[0,.022]],-.033,3.165,z,'X',c,14);q.into(S)}
-  /* switch box on the window side, on a post and a wall bracket */
-  slab(cP,F-.4440,2.96,ez+.20,.309,.13,.44,P.box,.008);k.gloss.box(F-.44,3.026,ez+.20,.27,.004,.40,'#1f2426');k.steel.beam([F-.40,2.90,ez+.34],[F-.40,2.62,R.zw(2.62)+.004],.05,.012,SR);k.iron.pipe([[F-.36,2.91,ez+.06],[F-.36,2.5,ez+.06],[xf-.02,2.42,ez+.06]],.014,'#7b7f7a',8,.05);
-  lever('horn',F-.44,3.03,ez+.38,{len:.12,a:[-.1,.4],v:[0,1],hold:1,plain:1,col:'#d9d4c4',label:'HORN',lx:-.115,ly:.0165,lw:.07});lever('bell',F-.47,3.03,ez+.05,{type:'knob',tog:1,col:'#a88445',label:'BELL',lx:-.085,ly:.0165,lw:.07});lever('sand',F-.47,3.03,ez+.16,{type:'knob',tog:1,col:'#d9c896',label:'SAND',lx:-.085,ly:.0165,lw:.07});lever('light',F-.47,3.03,ez+.27,{type:'knob',cyc:3,col:'#dfe6e4',label:'LIGHTS',lx:-.085,ly:.0165,lz:hiH?-.016:0,lw:.066});
+  /* switch box on the window side, on a post and a wall bracket. In the high cabs the seat is by the window: the box stops short of the glass and its moulding */
+  const bz=hiH?mn(ez+.20,R.zw(3.0)-.039-.22):ez+.20;
+  slab(cP,F-.4440,2.96,bz,.309,.13,.44,P.box,.008);k.gloss.box(F-.44,3.026,bz,.27,.004,.40,'#1f2426');k.steel.beam([F-.40,2.90,bz+.14],[F-.40,2.62,R.zw(2.62)+.004],.05,.012,SR);k.iron.pipe([[F-.36,2.91,bz-.14],[F-.36,2.5,bz-.14],[xf-.02,2.42,bz-.14]],.014,'#7b7f7a',8,.05);
+  lever('horn',F-.44,3.03,bz+.18,{len:.12,a:[-.1,.4],v:[0,1],hold:1,plain:1,col:'#d9d4c4',label:'HORN',lx:-.115,ly:.0165,lw:.07});lever('bell',F-.47,3.03,bz-.15,{type:'knob',tog:1,col:'#a88445',label:'BELL',lx:-.085,ly:.0165,lw:.07});lever('sand',F-.47,3.03,bz-.04,{type:'knob',tog:1,col:'#d9c896',label:'SAND',lx:-.085,ly:.0165,lw:.07});lever('light',F-.47,3.03,bz+.07,{type:'knob',cyc:3,col:'#dfe6e4',label:'LIGHTS',lx:-.085,ly:.0165,lz:hiH?-.016:0,lw:.066});
   /* conductor's table */
   const lz=hiH?-.80:-.76,yT=3.0,fx=R.front(3.05,lz),bx=open?xf-.02:mn(xf,(fx||xf));slab(k.wood,bx-.135,yT,lz,.27,.024,.92,'#7a5836',.005);k.steel.cham(bx-.272,yT,lz,.008,.030,.93,SR,.002);for(const s of [-1,1])k.steel.beam([bx-.24,yT-.014,lz+s*.38],[bx-.01,yT-.20,lz+s*.38],.022,.010,SR);
   clip(k,'order',[bx-.125,yT+.013,lz+.14],.15,[0,1,0],[1,0,.12]);clip(k,'table',[bx-.130,yT+.013,lz-.07],.115,[0,1,0],[1,0,-.18]);mug(k,bx-.085,yT+.012,lz-.24,CR,.7);thermos(k,bx-.085,yT+.012,lz-.36);
@@ -12203,10 +12214,10 @@ function standCab(R,{gauge,lever}){const {k,g,v,xr,xf,P,ez,F,Bk,w,top,st,open}=R
   /* front wall */
   if(!open){const zl=R.S.panes.filter(q=>q.c.x>m&&A(q.n.x)>.5).reduce((a,q)=>mn(a,...q.L.map(p=>A(p.z))),9),hi=zl>.5;
     if(hi){doorX(k,xf,2.012,-.32,.58,1.72,-1,{col:P.box,frame:P.rail,pan:[[-.21,.20,.21,.80],[-.21,1.0,.21,1.56]],hs:1,hy:.90});if(!FAR){const fx2=R.front(3.75,.38)||xf;clip(k,'map',[fx2,3.80,.40],.36,[-1,0,0],[0,1,0]);sign(k,'horn',[fx2,3.56,.40],.24,[-1,0,0]);fan(k,[fx2-.24,4.02,.80],PI+.45,[fx2,4.08,.72],[-1,0,0]);k.iron.pipe([[fx2-.012,2.62,.12],[fx2-.012,4.16,.12],[fx2-.05,R.yc(fx2-.05,.12)+.01,.12]],.011,'#7b7f7a',8,.03)}}
-    else{doorX(k,xf,2.012,-.60,.56,.92,-1,{col:P.box,frame:P.rail,pan:[[-.20,.14,.20,.78]],hs:1,hy:.5});if(!FAR){const L=R.S.panes.filter(q=>q.c.x>m&&A(q.n.x)>.5),yt=mx(...L.map(q=>mx(...q.L.map(p=>p.y)))),fx2=R.front(yt+.30,-.45)||xf;sign(k,'horn',[fx2,yt+.34,-.10],.24,[-1,0,0]);sign(k,'speed',[fx2,yt+.32,-.42],.17,[-1,0,0]);fan(k,[xf-.26,yt+.30,-.98],PI-.75,[fx2,yt+.36,-.92],[-1,0,0])}}}
+    else{doorX(k,xf,2.012,-.60,.56,.92,-1,{col:P.box,frame:P.rail,pan:[[-.20,.14,.20,.78]],hs:1,hy:.5});if(!FAR){const L=R.S.panes.filter(q=>q.c.x>m&&A(q.n.x)>.5),yt=mx(...L.map(q=>mx(...q.L.map(p=>p.y)))),fx2=R.front(yt+.30,-.45)||xf,ys=mn(yt+.34,R.yc(fx2-.03,-.10)-.115),yf=mn(yt+.30,R.yc(xf-.26,-1.10)-.155);sign(k,'horn',[fx2,ys,-.10],.24,[-1,0,0]);sign(k,'speed',[fx2,mn(ys,yt+.32),-.42],.17,[-1,0,0]);fan(k,[xf-.26,yf,-.98],PI-.75,[fx2,yf+.06,-.92],[-1,0,0])}}}
   else if(!FAR){doorX(k,xf,2.012,-.42,.54,mn(.92,R.yd-2.10),-1,{col:P.box,frame:P.rail,pan:[[-.19,.12,.19,mn(.78,R.yd-2.25)]],hs:1,hy:.5});fan(k,[F-.10,R.yd+.18,-.02],PI+.35,[F+.04,R.yd+.001,-.02],[0,1,0],'#3a4a44')}
   /* on the floor and the walls */
-  dump(k,xf-.10,2.50,-(R.zw(2.5)-.045),-1);k.steel.cham(xf-.17,2.74,-(R.zw(2.74)+.007),.156,.060,.014,SR,.002);sign(k,'emerg',[xf-.17,2.74,-R.zw(2.74)],.14,[0,0,1]);
+  const zd=R.zx(xf-.092,2.74);dump(k,xf-.10,2.50,-(R.zx(xf-.06,2.5)-.045),-1);k.steel.cham(xf-.17,2.74,-(zd+.007),.156,.060,.014,SR,.002);sign(k,'emerg',[xf-.17,2.74,-zd],.14,[0,0,1]);
   slab(k.steel,xf-.13,2.12,ez+.02,.20,.012,.44,'#9aa09d',.003,0,0,.45);for(const s of [-1,1])k.iron.beam([xf-.05,2.155,ez+.02+s*.17],[xf-.05,2.005,ez+.02+s*.17],.02,.012,'#4c5254');for(const s of [-1,1])k.iron.beam([xf-.20,2.085,ez+.02+s*.17],[xf-.20,2.005,ez+.02+s*.17],.02,.012,'#4c5254');
   slab(k.gloss,xf-.26,2.14,-1.0,.30,.26,.42,'#2c5f92',.03);slab(k.gloss,xf-.26,2.295,-1.0,.315,.055,.435,'#e6e8e4',.02);if(!FAR){sign(k,'water',[xf-.411,2.15,-1.0],.17,[-1,0,0]);k.steel.pipe([[xf-.26,2.30,-1.225],[xf-.26,2.345,-1.20],[xf-.26,2.345,-.80],[xf-.26,2.30,-.775]],.007,CH,7,.02)}
   pail(k,xr+.34,2.008,-.98+(hiH?.10:0),.5);
@@ -12814,9 +12825,23 @@ if(!aoMat.uniforms.uC){aoMat.uniforms.uC={value:0};aoMat.fragmentShader=aoMat.fr
   const rf0=renderFrame;renderFrame=function(){aoMat.uniforms.uC.value=inCab()?1:0;return rf0.apply(this,arguments)}}
 function inCab(){return CAB.v&&CAB.g||CAM.mode==5&&DRV.c&&WALK.dist<.9?1:0}
 
+/* The grey inner cab walls of the diesels with a hood ended in sharp corners that stood out under the roof edge, as small light chips on the outside.
+   Once for every type, those corners are drawn in until the outer skin covers them. */
+const TK=new Set();
+function tuck(type,p){if(TK.has(p))return 0;TK.add(p);if(!DM[type]||DM[type].body!='hood'||type=='wrecker')return 0;const e=p.getObjectByName('cabExt'),b=p.getObjectByName('body');if(!e||!b)return 0;let G=null;const K=[],T=DM[type];p.updateMatrixWorld(true);const iv=b.matrixWorld.clone().invert(),V=new V3();
+  e.traverse(m=>{if(!m.isMesh||!m.geometry)return;if(m.name=='gloss'&&(!G||m.geometry.attributes.position.count>G.geometry.attributes.position.count))G=m;if(m.name!='skin')return;const P=m.geometry.attributes.position,I=m.geometry.index,M=iv.clone().multiply(m.matrixWorld),n=I?I.count:P.count;for(let i=0;i<n;i+=3){const t=[0,1,2].map(j=>V.fromBufferAttribute(P,I?I.array[i+j]:i+j).applyMatrix4(M).toArray());if(mx(t[0][0],t[1][0],t[2][0])>T.B-.02&&mn(t[0][0],t[1][0],t[2][0])<T.F+.02&&mx(t[0][1],t[1][1],t[2][1])>T.y1-1.2&&mx(A(t[0][2]),A(t[1][2]),A(t[2][2]))>.8)K.push(t.map(q=>[...q,0,0,0]))}});
+  if(!G||!K.length||!G.geometry.attributes.color)return 0;const P=G.geometry.attributes.position,C=G.geometry.attributes.color,q=lin('#8c938d'),M=iv.clone().multiply(G.matrixWorld),Mi=M.clone().invert(),yt=T.y1-.9,wd=T.w-.06;let n=0;
+  const yr=T.y1-(T.cab=='high'?.27:.36),lim=(x,y,s)=>{const h=ray(K,[cl(x,T.B+.05,T.F-.05),y,0],[0,0,s]);return h?h.d:9};
+  for(let i=0;i<P.count;i++){if(A(C.getX(i)-q.r)+A(C.getY(i)-q.g)+A(C.getZ(i)-q.b)>.04)continue;V.fromBufferAttribute(P,i).applyMatrix4(M);if(V.y<yt||V.x<T.B-.1||V.x>T.F+.02)continue;let c=0;
+    /* the rims at both ends go behind the end plates */
+    if(V.y>yr-.06){if(V.x>T.F-.02){V.x=T.F-.03;c=1}else if(V.x<T.B+.02){V.x=T.B+.03;c=1}if(c&&T.sl&&A(V.y-yr)<.012)V.y=yr-.02}
+    const s=Math.sign(V.z),z=A(V.z),b=mn(lim(V.x,V.y,s),lim(V.x,V.y+.01,s))-.014;if(z>=wd&&b<8&&z>b&&z-b<.16){V.z=s*b;c=1}if(!c)continue;V.applyMatrix4(Mi);P.setXYZ(i,V.x,V.y,V.z);n++}
+  if(n)P.needsUpdate=true;return n}
+
 
 /* ---------- putting it all in place of the old insides ---------- */
 {const d0=dieselCab,s0=steamCab,o0=cabOut,c0=drawCars;
+  const p0=proto;proto=function(type,v){const p=p0(type,v);if(!TK.has(p))tuck(type,p);return p};
   dieselCab=function(v,g,k,H){return v.type=='wrecker'?newWreck(v,g,k,H):PAL[v.type]?newDiesel(v,g,k,H):d0(v,g,k,H)};
   steamCab=function(v,g,k,H){return SPAL[v.type]?newSteam(v,g,k,H):s0(v,g,k,H)};
   /* seen from outside, the smallest things are left out */
