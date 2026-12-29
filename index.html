@@ -717,7 +717,7 @@ function planTrack(A,B,opt){
 function endInfo(e){if(e.node){const n=e.node;return{x:n.x,y:n.y,z:n.z,dir:n.dir,fixed:true}}if(e.seg){const p=at(e.seg,e.s);return{x:p.x,y:p.y,z:p.z,dir:Math.atan2(p.tz,p.tx),fixed:true}}return{x:e.x,z:e.z,fixed:false}}
 function commitTrack(A,B,plan){
   const made=[],get=(e,pt)=>{if(e.node)return e.node;if(e.seg){if(e.s<3)return node(e.seg.a);if(e.s>e.seg.len-3)return node(e.seg.b);
-      let sg=e.seg,s=e.s;if(!TK.segs.has(sg.id)){const q=nearTrack(pt.x,pt.z,4);sg=q.seg;s=q.s}return splitSeg(sg,s)}return addNode(pt.x,pt.y,pt.z,pt.dir)};
+      let sg=e.seg,s=e.s;if(!TK.segs.has(sg.id)){rebuildGrid();const q=nearTrack(pt.x,pt.z,4);sg=q.seg;s=q.s}return splitSeg(sg,s)}return addNode(pt.x,pt.y,pt.z,pt.dir)};
   const P=plan.pts,ns=P.map((p,i)=>i==0?get(A,p):i==P.length-1?get(B,p):addNode(p.x,p.y,p.z,p.dir));
   const len=plan.len/(P.length-1);
   for(let i=0;i<ns.length-1;i++){const a=ns[i],b=ns[i+1],as=Math.cos(P[i].dir-a.dir)>0?1:0,bs=Math.cos(P[i+1].dir-b.dir)>0?0:1;if(a===b||a.ends[as].length>1||b.ends[bs].length>1)continue;made.push(addSeg(a,as,b,bs))}
@@ -733,11 +733,10 @@ function flagBridges(s){let h=0;const t=s.tab,raw=[];for(let i=0;i<=s.n;i++){con
   for(let i=0;i<=s.n;i++){let b=raw[i];if(!b)for(let k=-3;k<=3;k++)if(raw[i+k]&&raw[i-Math.sign(k)*2]){b=1;break}if(!b&&(raw[i-1]||raw[i+1]||raw[i-2]||raw[i+2]))b=1;t[i*SW+7]=b;h=(h*31+b*(i+1))|0}
   if(h!==s.brh){s.brh=h;s.dirty=true}}
 function refreshTrack(full){
-  TK.rev++;rebuildGrid();let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;const grow=b=>{x0=Math.min(x0,b.x0);x1=Math.max(x1,b.x1);z0=Math.min(z0,b.z0);z1=Math.max(z1,b.z1)};
+  TK.rev++;rebuildGrid();trackFit();let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;const grow=b=>{x0=Math.min(x0,b.x0);x1=Math.max(x1,b.x1);z0=Math.min(z0,b.z0);z1=Math.max(z1,b.z1)};
   for(const s of TK.segs.values())flagBridges(s);
   for(const s of TK.segs.values())if(s.dirty){grow(s.bb);for(const n of [node(s.a),node(s.b)])for(const q of segsOf(n))q.dirty=true}
   if(TK.gone){grow(TK.gone);TK.gone=null}
-  for(const n of TK.nodes.values())for(const sd of [0,1])n.tn[sd]=n.ends[sd].length>1?turnoutInfo(n,sd):null;
   if(full)gradeAll();else if(x1>x0)gradeRegion(x0-48,z0-48,x1+48,z1+48);
   flushTerrain();
   for(const s of TK.segs.values())if(s.dirty){dropSegVis(s);buildSegVis(s);s.dirty=false}
@@ -774,12 +773,11 @@ const BPROF=[[-4.5,-1.5],[-3.35,-.8],[-2.45,-.74],[-1.66,-.225],[-.42,-.2],[.42,
 const balY=l=>{l=Math.abs(l);for(let i=5;i<BPROF.length;i++)if(l<=BPROF[i][0]){const a=BPROF[i-1],b=BPROF[i];return l<=a[0]?a[1]:lerp(a[1],b[1],(l-a[0])/(b[0]-a[0]))}return-1.5};
 function buildSegVis(s){
   const g=s.vis=new THREE.Group(),R=rng(s.id*97+3),len=s.len;TK.group.add(g);
-  const Ta=node(s.a).tn[s.as],Tb=node(s.b).tn[s.bs];
-  const role=(t)=>t?{i:t.legs.indexOf(s),right:t.legs.indexOf(s)==t.right,t}:null,ra=role(Ta),rb=role(Tb);
+  const TZ=s.tz||[];
   // rails, leaving gaps where the moving switch blades go
-  const st=new Strip();for(const sg of [-1,1]){let s0=0,s1=len;if(ra&&(ra.right?-1:1)==sg)s0=Math.min(len,ra.t.Lb);if(rb&&(rb.right?1:-1)==sg)s1=Math.max(0,len-rb.t.Lb);if(s1-s0>.2)st.sweep(pathPts(s,s0,s1,sg*HG),RAILP,RAILC)}
+  const st=new Strip();for(const sg of [-1,1]){let s0=0,s1=len;for(const z of TZ)if((z.i==z.t.right?-1:1)*(z.fw?1:-1)==sg&&z.u0<z.t.Lb){if(z.fw)s0=Math.max(s0,Math.min(len,z.t.Lb-z.u0));else s1=Math.min(s1,Math.max(0,z.z-z.t.Lb))}if(s1-s0>.2)st.sweep(pathPts(s,s0,s1,sg*HG),RAILP,RAILC)}
   // check rails beside each frog
-  for(const [r,end] of [[ra,0],[rb,1]])if(r&&r.t.frog>4){const sg=(r.right?1:-1)*(end?-1:1),c=end?len-r.t.frog:r.t.frog;st.sweep(pathPts(s,clamp(c-2.6,0,len),clamp(c+2.6,0,len),sg*(HG-.11)),RAILP,RAILC)}
+  for(const z of TZ)if(z.t.frog>4){const sg=(z.i==z.t.right?1:-1)*(z.fw?1:-1),c=z.fw?z.t.frog-z.u0:z.z-z.t.frog,c0=clamp(c-2.6,0,len),c1=clamp(c+2.6,0,len);if(c1-c0>.2)st.sweep(pathPts(s,c0,c1,sg*(HG-.11)),RAILP,RAILC)}
   const rails=new THREE.Mesh(st.geo(),railMat);rails.receiveShadow=true;g.add(rails);
   // ballast shoulders on ground, skipped across bridges
   const runs=[],bruns=[];let cur=null,cb=null;for(let i=0;i<=s.n;i++){const b=s.tab[i*SW+7]>0,d=i*s.ds;if(!b){if(cb){cb[1]=d;cb=null}if(!cur)runs.push(cur=[Math.max(0,d-(i?s.ds:0)),d]);cur[1]=d}else{if(cur){cur[1]=d;cur=null}if(!cb)bruns.push(cb=[Math.max(0,d-(i?s.ds:0)),d]);cb[1]=d}}
@@ -788,9 +786,7 @@ function buildSegVis(s){
   if(bl.ix.length){const m=new THREE.Mesh(bl.geo(),ballastMat);m.receiveShadow=true;g.add(m)}
   // ties
   const nT=Math.max(1,Math.round(len/.6)),im=new THREE.InstancedMesh(tieGeo,tieMat,nT),ip=new THREE.InstancedMesh(plateGeo,M.metal,nT),X=new V3(),Y=new V3(),Z=new V3(),P={};let k=0;
-  for(let i=0;i<nT;i++){const d=(i+.5)*len/nT;let L=1,sh=0,skip=false;
-    for(const [r,u] of [[ra,d],[rb,len-d]])if(r&&u<r.t.clear){const n=r===ra?node(s.a):node(s.b),sd=r===ra?s.as:s.bs;if(r.i==1){skip=true;break}const o={},q={};legPt(n,sd,r.t.legs[1],u,o);legPt(n,sd,s,u,q);const l=(o.x-q.x)*-q.tz+(o.z-q.z)*q.tx;L=1+Math.abs(l)/2.55;sh=l/2*(r===ra?1:-1)}
-    if(skip)continue;at(s,d,P);const j=(R()-.5)*.05,h=hyp(P.tx,P.tz);X.set(P.tx,P.ty,P.tz);Z.set(-P.tz/h,0,P.tx/h);Y.crossVectors(Z,X);
+  for(let i=0;i<nT;i++){const d=(i+.5)*len/nT;const tw=tfTie(s,d);if(!tw)continue;const [L,sh]=tw;at(s,d,P);const j=(R()-.5)*.05,h=hyp(P.tx,P.tz);X.set(P.tx,P.ty,P.tz);Z.set(-P.tz/h,0,P.tx/h);Y.crossVectors(Z,X);
     _m1.makeBasis(X,Y,Z);_m1.scale(_v1.set(1,1,L));_m1.setPosition(P.x+Z.x*(sh+j),P.y-.262,P.z+Z.z*(sh+j));im.setMatrixAt(k,_m1);const c=.42+R()*.3;im.setColorAt(k,_c1.setRGB(c*.92,c*.8,c*.7));
     _m1.makeBasis(X,Y,Z);_m1.setPosition(P.x,P.y-.168,P.z);ip.setMatrixAt(k,_m1);k++}
   im.count=ip.count=k;im.receiveShadow=true;im.computeBoundingSphere();ip.computeBoundingSphere();g.add(im,ip);s.lodPlate=ip;s.lodTie=im;
@@ -828,19 +824,19 @@ function taperBox(w0,h,d0,w1,d1){const g=new THREE.BoxGeometry(1,1,1),p=g.attrib
 const bufferGeo=(()=>{const k=new Kit();for(const z of [-HG,HG]){k.metal.beam([-1.7,-.1,z],[-.15,1.15,z],.14,.14,'#6b2f22');k.metal.beam([.9,-.1,z],[-.1,1.15,z],.14,.14,'#6b2f22');k.metal.beam([-1.7,-.1,z],[.9,-.1,z],.14,.14,'#6b2f22')}k.wood.box(-.25,1.02,0,.3,.46,2.6,'#a03a28');for(const z of [-.75,0,.75])k.wood.box(-.41,1.02,z,.02,.46,.3,'#e8e4d8');k.metal.cyl(-.5,1.02,-.55,.17,.17,.12,'x','#333');k.metal.cyl(-.5,1.02,.55,.17,.17,.12,'x','#333');return k})();
 function dropNodeVis(n){if(n.vis){disposeTree(n.vis);n.vis=null}n.sig=''}
 function buildNodeVis(n){
-  const open=n.ends[0].length&&!n.ends[1].length?1:!n.ends[0].length&&n.ends[1].length?0:-1,key=[TK.segs.size&&n.x.toFixed(2),n.y.toFixed(2),n.z.toFixed(2),n.dir.toFixed(4),open,...n.ends[0].map(s=>s.id+':'+s.len.toFixed(1)),'|',...n.ends[1].map(s=>s.id+':'+s.len.toFixed(1))].join();
+  const open=n.ends[0].length&&!n.ends[1].length?1:!n.ends[0].length&&n.ends[1].length?0:-1,key=[TK.segs.size&&n.x.toFixed(2),n.y.toFixed(2),n.z.toFixed(2),n.dir.toFixed(4),open,...n.ends[0].map(s=>s.id+':'+s.len.toFixed(1)),'|',...n.ends[1].map(s=>s.id+':'+s.len.toFixed(1)),tfKey(n)].join();
   if(n.sig===key)return;dropNodeVis(n);n.sig=key;const g=n.vis=new THREE.Group();TK.group.add(g);n.blades=[null,null];n.stand=[null,null];
-  if(open>=0){const b=new THREE.Group();bufferGeo.into(b);b.position.set(n.x,n.y,n.z);b.rotation.y=-(open?n.dir:n.dir+PI);b.translateX(-1.2);g.add(b)}
+  if(open>=0){const b=new THREE.Group();bufferGeo.into(b);b.position.set(n.x,n.y+(n.dy||0),n.z);b.rotation.y=-(open?n.dir:n.dir+PI);b.translateX(-1.2);g.add(b)}
   for(const sd of [0,1]){const t=n.tn[sd];if(!t)continue;const P={},bl=[];
     for(const [leg,railSide] of [[t.legs[t.right],-1],[t.legs[1-t.right],1]]){ // right leg's left blade, left leg's right blade
-      if(!(leg.len>.5))continue; // two switches back to back: no room for a blade
-      const heel=legPt(n,sd,leg,t.Lb,{}),pts=[],hx=heel.x-heel.tz*HG*railSide,hz=heel.z+heel.tx*HG*railSide;for(let i=0;i<=6;i++){legPt(n,sd,leg,.15+(t.Lb-.15)*i/6,P);const h=hyp(P.tx,P.tz),rx=-P.tz/h,rz=P.tx/h;pts.push({x:P.x+rx*HG*railSide-hx,y:P.y-heel.y,z:P.z+rz*HG*railSide-hz,rx,rz})}
+      const LC=t.ch[t.legs.indexOf(leg)];
+      const heel=tfWalk(LC,t.Lb,{}),pts=[],hx=heel.x-heel.tz*HG*railSide,hz=heel.z+heel.tx*HG*railSide;for(let i=0;i<=6;i++){tfWalk(LC,.15+(t.Lb-.15)*i/6,P);const h=hyp(P.tx,P.tz),rx=-P.tz/h,rz=P.tx/h;pts.push({x:P.x+rx*HG*railSide-hx,y:P.y-heel.y,z:P.z+rz*HG*railSide-hz,rx,rz})}
       const m=new THREE.Mesh(new Strip().sweep(pts,RAILP,RAILC,.35,f=>.35+.65*Math.min(1,f*1.6)).geo(),railMat);m.position.set(hx,heel.y,hz);m.receiveShadow=true;
       // opening moves the toe toward the track centre; find the rotation sign that does so
       const toe=pts[0],want=[-toe.rx*railSide,-toe.rz*railSide],sg=Math.sign(toe.z*want[0]-toe.x*want[1])||1;m.userData={open:sg*.15/t.Lb,leg:t.legs.indexOf(leg)};g.add(m);bl.push(m)}
     n.blades[sd]=bl;
     // switch stand on the clearer side
-    legPt(n,sd,t.legs[0],.6,P);const rx=-P.tz,rz=P.tx,room=q=>{const o=nearTrack(P.x+rx*q*5,P.z+rz*q*5,4.5,s=>!t.legs.includes(s)&&!segsOf(n).includes(s));return o?o.d:9};const side=room(1)>=room(-1)?1:-1;
+    tfWalk(t.ch[0],.6,P);const rx=-P.tz,rz=P.tx,room=q=>{const o=nearTrack(P.x+rx*q*5,P.z+rz*q*5,4.5,s=>!t.legs.includes(s)&&!segsOf(n).includes(s));return o?o.d:9};const side=room(1)>=room(-1)?1:-1;
     const S=new THREE.Group(),k=new Kit();S.position.set(P.x+rx*side*2.75,P.y,P.z+rz*side*2.75);S.rotation.y=-Math.atan2(P.tz,P.tx);
     {const F=new THREE.Group(),f=new Kit();F.position.copy(S.position);F.rotation.copy(S.rotation);for(const e of [-.3,.3])f.wood.box(e,-.2,-side*.7,.24,.16,2.6,'#6d5c4c');for(const [z,q] of [[.44,'#5a4c3f'],[-.2,'#66574a']])for(const y of [-.38,-.58,-.78])f.wood.box(0,y,side*z,y<-.7?1.1:.95,.2,.22,q);f.wood.bar([0,-.13,-side*2.75-HG],[0,-.13,-side*.1],.022,'#55504a');f.into(F);g.add(F)}k.metal.box(0,-.06,0,.5,.12,.42,'#2c2f30');k.metal.geo(taperBox(.34,.6,.3,.16,.16),'#2c2f30',0,0,0);k.metal.cyl(0,1.05,0,.028,.028,1.3,'y','#3b3f40',8);k.into(S);
     const tgt=new THREE.Group(),tk=new Kit();tk.paint.cyl(0,1.62,0,.26,.26,.02,'x','#1f8a48',22);tk.paint.box(0,1.62,0,.62,.3,.016,'#c5281c',0,PI/2,0);tk.paint.box(0,1.62,0,.016,.17,.17,'#f2efe4');tk.paint.box(0,1.62,0,.3,.06,.02,'#f2efe4',0,PI/2,0);tk.metal.cyl(0,1.95,0,.1,.12,.24,'y','#25282a',10);tk.into(tgt);
@@ -9333,11 +9329,10 @@ const RAILS=(()=>{const made=new Set(),nmade=new Set(),FC2=520,far=new Map();let
 function lodTrackB(c){RAILS.lod(c);const R=230;for(const b of BO.made)if(b.fence)b.fence.visible=hyp(b.x-c.x,b.z-c.z)<R}
 /* after an edit only the ground, bridges and things close to the change are looked at again */
 function reanchorB(full,x0,z0,x1,z1){const S=[];for(const b of [...OBJ.list]){if(!full&&!b.seg&&(b.x<x0||b.x>x1||b.z<z0||b.z>z1))continue;const y=b.y,x=b.x,z=b.z,r=b.ry;if(!OBJ.anchor(b)){OBJ.remove(b);continue}if(!b.g)continue;if(hyp(x-b.x,z-b.z)>.02||Math.abs(y-b.y)>.02||Math.abs(r-b.ry)>.002||b.kind=='crossing'&&(full||b.x>x0&&b.x<x1&&b.z>z0&&b.z<z1)||b.p&&lineSig(b)!==b.sig)S.push(b)}for(const b of S)OBJ.build(b);OBJ.index()}
-function refreshTrackB(full){TK.rev++;rebuildGrid();let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;const grow=b=>{x0=Math.min(x0,b.x0);x1=Math.max(x1,b.x1);z0=Math.min(z0,b.z0);z1=Math.max(z1,b.z1)};
+function refreshTrackB(full){TK.rev++;rebuildGrid();trackFit();let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;const grow=b=>{x0=Math.min(x0,b.x0);x1=Math.max(x1,b.x1);z0=Math.min(z0,b.z0);z1=Math.max(z1,b.z1)};
   if(LAND.box){grow(LAND.box);LAND.box=null}if(TK.gone){grow(TK.gone);TK.gone=null}for(const s of TK.segs.values())if(s.dirty)grow(s.bb);const m=70;
   for(const s of TK.segs.values())if(full||s.dirty||x1>x0-1&&inBB(s.bb,x0-m,z0-m,x1+m,z1+m))flagBridges(s);
   const D=[];for(const s of TK.segs.values())if(s.dirty)D.push(s);for(const s of D){grow(s.bb);for(const n of [node(s.a),node(s.b)])for(const q of segsOf(n))q.dirty=true}
-  for(const n of TK.nodes.values())for(const sd of [0,1])n.tn[sd]=n.ends[sd].length>1?turnoutInfo(n,sd):null;
   if(full)gradeAll();else if(x1>x0-1)gradeRegion(x0-48,z0-48,x1+48,z1+48);flushTerrain();
   BW.wake();const c=camera.position;for(const s of TK.segs.values())if(s.dirty){s.dirty=false;s._bb=null;const near=s._b;if(s._b){s._b=false;RAILS.made.delete(s)}dropSegVis(s);if(near&&!full){s._b=true;RAILS.LS.build(s)}}
   for(const s of [...RAILS.made])if(TK.segs.get(s.id)!==s){s._b=false;RAILS.made.delete(s);dropSegVis(s)}
@@ -13094,6 +13089,213 @@ function rows(){const V=voices(),d=document.createElement('div');d.id='dset';con
 const LOG=[];
 return{SET,VO,LOG,Q,say,call,report:()=>S0?report():null,voices,voice,num,far,quiet,get on(){return on},get S(){return S0},get clk(){return clk},route,onRails,why}})();
 /* <<< DISPATCHER ADD-ON */
+
+/* >>> PASSING ADD-ON */
+/* =====================================================================
+   PASSING — trains that sound and look fast as they go by.
+   1. Horns, whistles, bells, engines, chuffs and wheel clicks drop in pitch as they pass (the Doppler effect).
+   2. A rush of air and a low rumble beside a moving train, and a whump at each gap between cars.
+   3. Flyby (Shift+3): low, close shots by the rails, a long lens now and then, and the camera shakes as the engine hits.
+   4. The outside cameras get a little weight and sway, as if someone held them.
+   Nothing here moves a train, a switch or money. Off in VR, and with the computer's "reduce motion" on there is no
+   shake or sway (the sounds stay).
+   ===================================================================== */
+const PASS=(()=>{
+  /* numbers to change */
+  const N={
+    c:343,          // speed of sound, m/s
+    dop:1.25,       // 1 is the real pitch drop; higher makes it bigger
+    dopMax:650,     // most it may bend, in cents (100 = one semitone)
+    rush:.55,       // loudness of the rush of air
+    rumble:.5,      // loudness of the low rumble
+    gap:.9,         // loudness of the whump at each gap between cars
+    shake:1,        // how much the camera shakes beside a passing train
+    sway:1,         // how much the outside cameras sway
+    weight:10,      // how quickly the chase camera turns after the train (lower = heavier)
+    low:.62,        // share of flyby shots taken low and close; the rest are higher or far away
+  };
+  const st={cp:null,cv:new V3(),cs:0,warn:{},R:null,shake:0,kick:0,flyRef:null,shot:null,aim:null,av:new V3(),fov:null,q:null,qm:-1,t:0};
+  const warn=(k,e)=>{if(!st.warn[k]){st.warn[k]=1;console.warn('passing add-on, '+k,e)}};
+  const vr=()=>!!(renderer.xr&&renderer.xr.isPresenting);
+
+  /* ---------- how fast everything moves: worked out from where it was, so wrecks, guests and teleports all count ---------- */
+  function track(dt){if(!(dt>0))return;const c=camera.position,k=1-Math.exp(-dt*9);
+    if(!st.cp)st.cp=c.clone();else{const dx=c.x-st.cp.x,dy=c.y-st.cp.y,dz=c.z-st.cp.z;if(dx*dx+dy*dy+dz*dz>40*40){st.cv.set(0,0,0)}else{st.cv.x+=(dx/dt-st.cv.x)*k;st.cv.y+=(dy/dt-st.cv.y)*k;st.cv.z+=(dz/dt-st.cv.z)*k}st.cp.copy(c)}
+    if(st.cv.length()>120)st.cv.setLength(120);
+    let W=0,P=0,S=0,rmb=0;const inCab=CAB.v;
+    for(const v of VEH){if(v.px==null)continue;let p=v._pp;if(!p){p=v._pp=[v.px,v.py,v.pz,0,0,0,null];continue}
+      const dx=v.px-p[0],dy=v.py-p[1],dz=v.pz-p[2];if(dx*dx+dy*dy+dz*dz>30*30){p[3]=p[4]=p[5]=0;p[6]=null}else{p[3]+=(dx/dt-p[3])*k;p[4]+=(dy/dt-p[4])*k;p[5]+=(dz/dt-p[5])*k}p[0]=v.px;p[1]=v.py;p[2]=v.pz;
+      const ox=c.x-v.px,oz=c.z-v.pz;if(Math.abs(ox)>70||Math.abs(oz)>70){p[6]=null;continue}
+      const rx=p[3]-st.cv.x,ry=p[4]-st.cv.y,rz=p[5]-st.cv.z,vr=Math.sqrt(rx*rx+ry*ry+rz*rz),hl=(v.def.len||15)/2,fl=hyp(v.fx||0,v.fy||0,v.fz||0)||1,fx=(v.fx||1)/fl,fy=(v.fy||0)/fl,fz=(v.fz||0)/fl,oy=c.y-(v.py+1.6);
+      const a=ox*fx+oy*fy+oz*fz,ac=clamp(a,-hl,hl),qx=v.px+fx*ac,qy=v.py+1.6+fy*ac,qz=v.pz+fz*ac,d=hyp(c.x-qx,c.y-qy,c.z-qz),lo=isLoco(v),own=inCab&&inCab.tr===v.tr;
+      if(vr>1.5&&!own){const s=Math.pow(sat(vr/30),1.5),w=s*(lo?1.3:1)/(1+(d/4.5)**2);W+=w;P+=w*SND.panOf(qx,qy,qz,Math.max(d,1));S+=s*(lo?1:.5)/(1+(d/6)**2);if(lo)rmb+=sat(vr/20)*(v.def.kind=='steam'?1.2:1)/(1+(d/9)**2)}
+      // the gaps between cars: each end of a car going past
+      if(p[6]!=null&&vr>5&&!own&&d<16)for(const e of [-hl,hl]){if((p[6]-e)*(a-e)<0){const ex=v.px+fx*e,ey=v.py+1,ez=v.pz+fz*e,dl=hyp(c.x-ex,c.y-ey,c.z-ez);if(dl<14)whump(ex,ey,ez,sat((vr-5)/22)/(1+(dl/5)**2))}}
+      p[6]=a}
+    st.W=W;st.pan=W>1e-4?clamp(P/W,-1,1):0;st.cs=Math.min(1.2,S);st.rmb=Math.min(1.2,rmb)}
+  function whump(x,y,z,g){if(g<.04)return;st.kick=Math.max(st.kick,g*.7);if(!SND.ok()||!SND.rate('pass-gap',110))return;const t=SND.ctx.currentTime,o=SND.out(x,y,z,g*1.7*N.gap*(CAB.v?.35:1),.05);SND.burst(o,t,.26,300,.9,1,'lowpass',.012,80);SND.burst(o,t,.17,1100,.7,.32,'bandpass',.006,450)}
+
+  /* ---------- the pitch drop ---------- */
+  function cents(v){if(!st.cp||v.px==null)return 0;if(CAB.v===v)return 0;const p=v._pp;if(!p)return 0;const c=camera.position,dx=c.x-v.px,dy=c.y-v.py-2,dz=c.z-v.pz,d=Math.sqrt(dx*dx+dy*dy+dz*dz);if(d<.6)return v._pc||0;
+    const vs=clamp((p[3]*dx+p[4]*dy+p[5]*dz)/d,-120,120),vl=clamp((st.cv.x*dx+st.cv.y*dy+st.cv.z*dz)/d,-120,120),r=(N.c-vl)/(N.c-vs);return v._pc=clamp(1200*Math.log2(r)*N.dop,-N.dopMax,N.dopMax)}
+  // every running sound of one engine: a recording's detune, or an oscillator's
+  function params(V){const L=[],a=x=>{if(x&&x.detune)L.push(x.detune)};
+    if(V.hs)a(V.hs.s);if(V.bk)for(const b of V.bk)a(b.s);for(const k of ['pump','st','safe','cock','fire','air','eng','eng2','hn'])if(V[k])a(V[k].s);a(V.tur);a(V.gear);if(V.ho)for(const [s] of V.ho)a(s);return L}
+  function bend(){const S=SND.set;for(const [v,V] of SND.voices){const c=cents(v);for(const q of params(V)){if(!q._pd){q._pd=1;q.value=c}else S(q,c,.035)}}}
+  // one-off sounds of an engine (chuffs, the bell, the clicks of the wheels) take the bend they start with
+  let cur=0;
+  {const f=SND.shot;SND.shot=function(){const s=f.apply(this,arguments);if(cur&&s&&s.detune)try{s.detune.value=cur}catch(e){}return s}}
+  for(const k of ['bell','chuff','joint']){const f=SND[k];SND[k]=function(v){let o=0;try{o=v&&v.px!=null?cents(v):0}catch(e){}const was=cur;cur=o;try{return f.apply(this,arguments)}finally{cur=was}}}
+
+  /* ---------- the rush of air and the rumble ---------- */
+  function air(dt){const c=SND.ctx;if(!st.R){const g=c.createGain(),lp=c.createBiquadFilter();lp.type='lowpass';lp.frequency.value=14000;let o=g;if(c.createStereoPanner){st.pn=c.createStereoPanner();g.connect(st.pn);o=st.pn}o.connect(lp);lp.connect(SND.master);
+      st.R={g,lp,rush:SND.loop(SND.pink,1,'bandpass',600,0,.55,g),hiss:SND.loop(SND.white,1,'bandpass',2600,0,.6,g),low:SND.loop(SND.pink,.55,'lowpass',95,0,.7,g)}}
+    const R=st.R,S=SND.set,on=SND.ok(),cab=!!CAB.v,W=on?Math.min(1.4,st.W||0):0;
+    S(R.rush.ga.gain,N.rush*W*(cab?.3:1),.08);S(R.rush.fl.frequency,380+Math.min(900,W*500),.1);S(R.hiss.ga.gain,N.rush*.18*W*W*(cab?.1:1),.06);S(R.low.ga.gain,N.rumble*(on?(st.rmb||0):0)*(cab?.5:1),.12);S(R.lp.frequency,cab?900:14000,.2);if(st.pn)S(st.pn.pan,st.pan*.8,.06)}
+
+  {const f=SND.tick;SND.tick=function(dt){try{track(dt)}catch(e){warn('speed',e)}f.apply(this,arguments);try{if(SND.ctx&&SND.ok()){bend();air(dt)}else if(st.R&&SND.ctx){air(dt)}}catch(e){warn('sound',e)}}}
+
+  /* ---------- flyby spots ---------- */
+  function clearAt(x,y,z,fl){if(nearTrack(x,z,3.9)||nearRoad(x,z,4.5))return false;
+    for(const e of [-12,-6,0,6,12])if(OBJ.blocks(x+fl[0]*e,z+fl[1]*e))return false;
+    let bad=false;try{SOLID.around(x,z,2.5,P=>{if(bad||!SOLID.stands(P)||P.y1<y-.6||P.y0>y+.6)return;let qx=P.x,qz=P.z;if(P.x2!=null){const ux=P.x2-P.x,uz=P.z2-P.z,t=clamp(((x-P.x)*ux+(z-P.z)*uz)/(ux*ux+uz*uz||1),0,1);qx+=ux*t;qz+=uz*t}if(hyp(x-qx,z-qz)<(P.r||.3)+1)bad=true})}catch(e){}if(bad)return false;
+    if(FLORA&&FLORA.list)for(const t of FLORA.list){const dx=t.x-x,dz=t.z-z;if(Math.abs(dx)>6||Math.abs(dz)>6)continue;const r=t.k==3?2.2:1.4+(t.h||8)*.08;if(dx*dx+dz*dz<r*r&&y<(t.k==3?3:t.h||8))return false}
+    if(RD&&RD.cars)for(const q of RD.cars){if(q.x!=null&&hyp(q.x-x,q.z-z)<5)return false}
+    return true}
+  function seen(x,y,z,p){for(let i=1;i<6;i++){const t=i/6,X=lerp(x,p.x,t),Z=lerp(z,p.z,t),Y=lerp(y,p.y+1.6,t);if(hAt(X,Z)>Y-.25)return false}return true}
+  function pick(l,dir,V){const R=Math.random,r=R(),kind=r<N.low?'low':r<N.low+(1-N.low)*.6?'mid':'tele',sd=R()<.5?-1:1,A=Math.abs(V);
+    const ahead=kind=='tele'?clamp(110+A*6,120,230):kind=='low'?clamp(50+A*5,60,150):clamp(45+A*5.5,55,150);
+    const p=locAt(endLoc(l.tr,dir),dir*ahead,{}),h=hyp(p.tx,p.tz)||1,fl=[p.tx/h,p.tz/h];
+    const offs=kind=='low'?[4.6,5.2,6]:kind=='mid'?[6.5,9,12]:[14,19,26];
+    for(const s of [sd,-sd])for(const q of offs){const x=p.x-fl[1]*s*q,z=p.z+fl[0]*s*q;let gy=-1e9;for(const [a,b] of [[0,0],[1.2,0],[-1.2,0],[0,1.2],[0,-1.2]])gy=Math.max(gy,groundOrWater(x+a,z+b));
+      const y=kind=='low'?gy+.85:kind=='mid'?Math.max(gy+1.55,p.y+(R()<.5?.6:2.2)):gy+1.7;if(!clearAt(x,y,z,fl))continue;if(!seen(x,y,z,p))continue;return{kind,x,y,z,len:trainLen(l.tr)}}
+    return null}
+  function fly(dt){if(!CAM.fly)return;const l=SIM.player||CAM.sel;if(!l||!l.tr)return;
+    if(CAM.fly!==st.flyRef){st.flyRef=CAM.fly;st.aim=null;st.shot=null;const V=l.u,dir=V<-.05?-1:V>.05?1:l.o;let sp=null;try{sp=pick(l,dir,V)}catch(e){warn('flyby spot',e)}
+      if(sp){CAM.fly.set(sp.x,sp.y,sp.z);CAM.flyR=Math.max(sp.kind=='tele'?220:120,sp.len*.75+hyp(sp.x-l.px,sp.z-l.pz)*.6);st.shot=sp.kind}else st.shot='old';st.fov=camera.fov}
+    if(st.shot=='old'||!CAM.focus)return;
+    // the camera person keeps up with the train, with a little weight
+    const T=CAM.focus,pv=(CAM.sel&&CAM.sel._pp)||l._pp;if(!st.aim){st.aim=T.clone()}else{if(pv)st.aim.x+=pv[3]*dt,st.aim.y+=pv[4]*dt,st.aim.z+=pv[5]*dt;st.aim.lerp(T,1-Math.exp(-dt*(st.shot=='tele'?4:6)))}
+    camera.position.copy(CAM.fly);camera.lookAt(st.aim);const D=CAM.fly.distanceTo(st.aim),k=camera.aspect<.8?1.9:1;
+    const fv=st.shot=='low'?clamp(2*Math.atan(7/D)*180/PI*k,18,74):st.shot=='tele'?clamp(2*Math.atan(6/D)*180/PI*k,6,40):clamp(2*Math.atan(9/D)*180/PI*k,16,58);
+    st.fov=(st.fov==null?fv:st.fov+(fv-st.fov)*Math.min(1,dt*4));camera.fov=st.fov;camera.updateProjectionMatrix()}
+  {const f=camPose;camPose=function(dt){f.apply(this,arguments);try{if(CAM.mode==3&&SIM.mode=='driver'&&!FILM.on&&!HOUSE.on&&!vr())fly(dt);else if(CAM.mode!=3)st.flyRef=null}catch(e){warn('flyby',e)}}}
+
+  /* ---------- weight, sway and shake on top of whatever the camera did ---------- */
+  const _q=new THREE.Quaternion();
+  function feel(dt){const m=CAM.mode;st.shake+=(st.cs-st.shake)*(1-Math.exp(-dt*(st.cs>st.shake?10:2.5)));st.kick*=Math.exp(-dt*7);
+    if(vr()||FILM.on||HOUSE.on||SIM.mode!='driver'||CALM||!(dt>0)){st.q=null;return}
+    st.t+=dt;const t=st.t;
+    if(m==2){_q.copy(camera.quaternion);if(!st.q||st.qm!==m||st.q.angleTo(_q)>.5){st.q=_q.clone()}else st.q.slerp(_q,1-Math.exp(-dt*N.weight));camera.quaternion.copy(st.q)}else st.q=null;st.qm=m;
+    if(m==2||m==3){const A=(m==3?.0042:.0026)*N.sway;camera.rotateY(A*(Math.sin(t*.37)+.6*Math.sin(t*.83+1.3)+.3*Math.sin(t*1.71+.4)));camera.rotateX(A*.8*(Math.sin(t*.29+2)+.6*Math.sin(t*.71+.7)+.3*Math.sin(t*1.53+2.2)));camera.rotateZ(A*.5*(Math.sin(t*.23+.9)+.5*Math.sin(t*.61+3)))}
+    const k=Math.min(1.3,st.shake+st.kick)*N.shake;if(k>.005&&m>=1&&m<=5){const r=(m==1?.0035:.007)*k,n=(a,b,c)=>Math.sin(t*a+b)*.5+Math.sin(t*c+b*2)*.35+Math.sin(t*(a+c)*.5+b*3)*.25;
+      if(m==3){const p=.035*k;camera.position.x+=n(23,.3,31)*p;camera.position.y+=n(19,1.1,27)*p*.7;camera.position.z+=n(29,2.2,17)*p}
+      camera.rotateX(n(17,.5,26)*r);camera.rotateY(n(21,1.7,13)*r*.8);camera.rotateZ(n(11,2.9,4.3)*r*.6)}}
+  {const f=tickCam;tickCam=function(dt){f.apply(this,arguments);try{feel(dt)}catch(e){warn('camera',e)}}}
+
+  return{N,st,cents}})();
+/* <<< PASSING ADD-ON */
+
+/* >>> TRACK FIX ADD-ON */
+/* TRACK FIX: both legs of a switch lie at one height for as long as they share ties, and track that was part of a switch
+   becomes plain track again the moment the other leg is taken away.
+   Only the finished tables (s.tab) are changed, never a node, so a saved railway is exactly what it was.
+   TK.sw = every switch, s.tz = the switches a piece of track belongs to, n.dy / n.dg = how far a joint was raised and tilted */
+const TF={MAX:150,R:110,X:[],it:0,big:0};
+/* the pieces a leg runs over, one after another: [{s, fw, u0, z}] ; u = metres from the points, z = metres reached at its end */
+function tfChain(n,sd,i,max){const C=[],seen=new Set();let s=n.ends[sd][i],m=n,ms=sd,u=0;
+  while(s&&!seen.has(s)){seen.add(s);const fw=s.a===m.id&&s.as===ms;if(s.len>.5){C.push({s,fw,u0:u,z:u+s.len,tab:s.tab});u+=s.len}if(u>=max)break;m=node(fw?s.b:s.a);ms=1-(fw?s.bs:s.as);if(!m)break;s=m.ends[ms][0]}
+  return C}
+const tfPiece=(C,u)=>{let i=0;while(i<C.length-1&&u>C[i].z)i++;return C[i]};
+function tfWalk(C,u,o){const c=tfPiece(C,u),d=c.fw?u-c.u0:c.z-u;at(c.s,d,o);if(!c.fw){o.tx*=-1;o.ty*=-1;o.tz*=-1}return o}
+/* where along leg C the point p lies straight across, near u */
+function tfAcross(C,p,u){const q={},end=C[C.length-1].z;for(let k=0;k<3;k++){tfWalk(C,u,q);const h=hyp(q.tx,q.tz)||1;u=clamp(u+((p.x-q.x)*q.tx+(p.z-q.z)*q.tz)/h,0,end)}return u}
+/* ---- one switch: where its rails part, where its frog is and how far the ties are shared ---- */
+function tfSwitch(n,sd,old){
+  if(old&&old.legs[0]===n.ends[sd][0]&&old.legs[1]===n.ends[sd][1]){const ok=(C,i)=>{const D=tfChain(n,sd,i,TF.MAX);return D.length===C.length&&D.every((d,j)=>d.s===C[j].s&&d.tab===C[j].tab&&d.fw===C[j].fw)};if(ok(old.ch[0],0)&&ok(old.ch[1],1))return old}
+  const legs=[n.ends[sd][0],n.ends[sd][1]],ch=[tfChain(n,sd,0,TF.MAX),tfChain(n,sd,1,TF.MAX)],a={},b={};if(!ch[0].length||!ch[1].length)return null;
+  let mx=Math.min(ch[0][ch[0].length-1].z,ch[1][ch[1].length-1].z);for(const c of ch[1]){const m=ch[0].find(q=>q.s===c.s);if(m){mx=Math.min(mx,c.u0,m.u0);break}}/* the legs run into each other again */
+  if(mx<2)return null;let Lb=0,clear=mx,lat=0,frog=0;
+  for(let u=1;u<mx;u+=1){tfWalk(ch[0],u,a);tfWalk(ch[1],u,b);const l=(b.x-a.x)*-a.tz+(b.z-a.z)*a.tx;if(!Lb&&Math.abs(l)>.27)Lb=u;if(!frog&&Math.abs(l)>GAUGE)frog=u;if(Math.abs(l)>2.7){clear=u;lat=l;break}lat=l}
+  const t={n,sd,legs,ch,right:lat>0?1:0,Lb:clamp(Lb||8,5,16),clear,frog:frog||clear,pr:[]};
+  /* every table point of the branch that shares ties, with the place on the main leg straight across from it */
+  for(const c of ch[1]){if(c.u0>=clear)break;const s=c.s,P=[];for(let k=0;k<=s.n;k++){const j=c.fw?k:s.n-k,u=c.u0+k*s.ds;if(u>clear+s.ds)break;const o=j*SW,v=tfAcross(ch[0],{x:s.tab[o],z:s.tab[o+2]},u),e=tfPiece(ch[0],v),d=(e.fw?v-e.u0:e.z-v)/e.s.ds;P.push([j,u,e.s,clamp(d,0,e.s.n)])}if(P.length>2)t.pr.push({c,P,all:P.length>s.n})}
+  return t}
+/* the height of a table between two of its points */
+const tfY=(s,f)=>{const i=Math.min(s.n-1,f|0),q=f-i,Y=s.yy;return Y[i]+(Y[i+1]-Y[i])*q};
+/* a smooth curve from height a with slope p to height b with slope q over L metres */
+const tfH=(a,p,b,q,L,x)=>{const t=clamp(x/L,0,1),t2=t*t,t3=t2*t;return(2*t3-3*t2+1)*a+(t3-2*t2+t)*L*p+(3*t2-2*t3)*b+(t3-t2)*L*q};
+const tfDH=(a,p,L,x)=>{const t=x/L;return(6*t*t-6*t)*a/L+(3*t*t-4*t+1)*p};
+/* ---- where two tracks cross on the level with no joint: [piece, table place, piece, table place] ---- */
+function tfCross(fresh){TF.X=TF.X.filter(c=>TK.segs.get(c[0].id)===c[0]&&TK.segs.get(c[2].id)===c[2]&&!fresh.has(c[0])&&!fresh.has(c[2]));if(!fresh.size)return;
+  const G=new Map();for(const s of TK.segs.values())for(let i=0;i<=s.n;i++){const k=gk(s.tab[i*SW],s.tab[i*SW+2]);let a=G.get(k);if(!a)G.set(k,a=[]);if(a[a.length-1]!==s)a.push(s)}
+  for(const s of fresh){const N=new Set();for(let i=0;i<=s.n;i++){const x=s.tab[i*SW],z=s.tab[i*SW+2];for(const [a,b] of [[-3,-3],[3,-3],[-3,3],[3,3]]){const L=G.get(gk(x+a,z+b));if(L)for(const q of L)N.add(q)}}
+    for(const q of N){if(q===s||fresh.has(q)&&q.id<s.id||q.a===s.a||q.a===s.b||q.b===s.a||q.b===s.b)continue;const A=s.tab,B=q.tab;
+      out:for(let i=0;i<s.n;i++){const o=i*SW,x1=A[o],z1=A[o+2],dx=A[o+SW]-x1,dz=A[o+SW+2]-z1;for(let j=0;j<q.n;j++){const w=j*SW,x3=B[w],z3=B[w+2];if(Math.abs(x3-x1)>6||Math.abs(z3-z1)>6)continue;const ex=B[w+SW]-x3,ez=B[w+SW+2]-z3,D=dx*ez-dz*ex;if(!D)continue;const t=((x3-x1)*ez-(z3-z1)*ex)/D,u=((x3-x1)*dz-(z3-z1)*dx)/D;if(t<0||t>1||u<0||u>1)continue;
+        const f=i+t,g=j+u;if(Math.abs(lerp(s.ry[i],s.ry[i+1],t)-lerp(q.ry[j],q.ry[j+1],u))<.6)TF.X.push([s,f,q,g]);break out}}}}}
+const tfAt=(Y,s,f)=>{const i=Math.min(s.n-1,f|0),q=f-i;return Y[i]+(Y[i+1]-Y[i])*q};
+/* a smooth run through knots [place, height, slope or null], written into e */
+function tfRun(e,K,ds){for(let k=1;k<K.length-1;k++)if(K[k][2]==null){const p=K[k-1],m=K[k],n=K[k+1],u=(m[1]-p[1])/Math.max(.1,(m[0]-p[0])*ds),v=(n[1]-m[1])/Math.max(.1,(n[0]-m[0])*ds);m[2]=u*v>0?2*u*v/(u+v):0}
+  for(let k=1;k<K.length;k++){const p=K[k-1],q=K[k],L=(q[0]-p[0])*ds;if(L<=0)continue;for(let i=Math.ceil(p[0]);i<=q[0]&&i<e.length;i++)e[i]=tfH(p[1],p[2],q[1],q[2],L,(i-p[0])*ds)}}
+/* ---- after any change: find the switches, level them, and mark every piece that has to be drawn again ---- */
+function trackFit(){
+  const T0=[],Z=new Map(),fresh=new Set();
+  for(const s of TK.segs.values())if(s.rt!==s.tab){const N=s.n+1,t=s.tab;s.rt=t;fresh.add(s);s.ry=new Float32Array(N);s.rg=new Float32Array(N);s.yy=new Float32Array(N);s.oy=new Float32Array(N);for(let i=0;i<N;i++){const o=i*SW;s.ry[i]=s.yy[i]=t[o+1];s.rg[i]=t[o+4]/(hyp(t[o+3],t[o+5])||1)}}
+    else if(s.up||s.mv)s.yy.set(s.ry);
+  for(const n of TK.nodes.values()){n.dy=n.dg=0;for(const sd of [0,1]){const t=n.tn[sd]=n.ends[sd].length>1?tfSwitch(n,sd,n.tn[sd]):null;if(t)T0.push(t)}}
+  TK.sw=T0;tfCross(fresh);
+  for(const t of T0)for(const i of [0,1])for(const c of t.ch[i]){if(c.u0>=Math.max(t.clear,t.frog+2.6))break;let L=Z.get(c.s);if(!L)Z.set(c.s,L=[]);L.push({t,i,fw:c.fw,u0:c.u0,z:c.z})}
+  /* heights: go round until every branch lies on its main leg. A joint that had to move takes the track beyond it along, less and less */
+  const near=new Map();/* pieces whose heights are worked on */
+  const S1=new Map();for(const t of T0)for(const q of t.pr){let L=S1.get(q.c.s);if(!L)S1.set(q.c.s,L=[]);if(L.length<2&&!L.some(w=>w.c.fw===q.c.fw))L.push(q)}
+  let moved=new Set(),pins=new Map();
+  /* where tracks cross on the level, one leads and the other goes along: a leg on its switch leads, else the one that was raised more */
+  const held=(s,f)=>{const L=S1.get(s);return!!L&&L.some(q=>q.all||(q.c.fw?f<=q.P[q.P.length-1][0]+.5:f>=q.P[q.P.length-1][0]-.5))},rests=(s,m)=>(S1.get(s)||[]).some(q=>q.P.some(p=>p[2]===m)),lead=TF.X.map(c=>{const a=held(c[0],c[1]),b=held(c[2],c[3]);return a&&b||rests(c[0],c[2])||rests(c[2],c[0])?-1:a?1:b?2:0});
+  const pin=it=>{const M=new Map();let big=0;TF.X.forEach((c,i)=>{const [a,f,b,g]=c;if(lead[i]<0)return;if(!lead[i]){const p=Math.abs(tfAt(a.yy,a,f)-tfAt(a.ry,a,f)),q=Math.abs(tfAt(b.yy,b,g)-tfAt(b.ry,b,g));if(p<.003&&q<.003){if(Math.abs(tfAt(a.ry,a,f)-tfAt(b.ry,b,g))<.01)return;lead[i]=a.id<b.id?1:2}else lead[i]=p>=q?1:2}
+      const [s,w,h]=lead[i]==1?[b,g,tfAt(a.yy,a,f)-tfAt(b.ry,b,g)]:[a,f,tfAt(b.yy,b,g)-tfAt(a.ry,a,f)];let L=M.get(s);if(!L)M.set(s,L=[]);const o=(pins.get(s)||[]).find(q=>q[0]===w),d=h-(o?o[1]:0);big=Math.max(big,Math.abs(d)*.4);L.push([w,it>7?h-d*.5:h])});
+    for(const [s,L] of M){L.sort((p,q)=>p[0]-q[0]);for(let i=L.length-1;i>0;i--)if(L[i][0]-L[i-1][0]<1)L.splice(i,1);near.set(s,1)}pins=M;return big};
+  const slopeAt=(n,side)=>side?n.dg:-n.dg;/* slope of the raise, walking away from the joint */
+  function shape(s){/* the raise of one piece of track, point by point */
+    const a=node(s.a),b=node(s.b),N=s.n,ds=s.ds,Y=s.yy,R=s.ry,za=a.dy,zb=b.dy,ga=slopeAt(a,s.as),gb=-slopeAt(b,s.bs),L=S1.get(s),W=pins.get(s)||[],E=new Float32Array(N+1);
+    if(!L){if(!za&&!zb&&!ga&&!gb&&!W.length){Y.set(R);return}tfRun(E,[[0,za,ga],...W.map(w=>[w[0],w[1],null]),[N,zb,gb]],ds);for(let i=0;i<=N;i++)Y[i]=R[i]+E[i];return}
+    const on=(q)=>{const e=new Float32Array(N+1),P=q.P;for(const [j,,m,f] of P)e[j]=tfY(m,f)-R[j];const k=P.length-1,j=P[k][0],st=q.c.fw?1:-1;
+      if(!q.all){let g=k>1?(3*e[j]-4*e[j-st]+e[j-2*st])/(2*ds):0;const M=W.filter(w=>(w[0]-j)*st>.5).map(w=>[w[0],w[1],null]),l=st>0?M[M.length-1]:M[0];tfRun(e,st>0?[[j,e[j],g],...M,[N,zb,gb]]:[[0,za,ga],...M,[j,e[j],-g]],ds);q.e=l?[l[1],0,(st>0?N-l[0]:l[0])*ds]:[e[j],g,(st>0?N-j:j)*ds]}
+      return{e,j,st,all:q.all}},A=L.map(on);
+    if(A.length==1){for(let i=0;i<=N;i++)Y[i]=R[i]+A[0].e[i];return}
+    /* a short track between two switches: each end lies on its own main leg, and they meet in between */
+    const f=A.find(q=>q.st>0),r=A.find(q=>q.st<0);let i0=r.all?0:r.j,i1=f.all?N:f.j;if(i0>i1){const m=i0;i0=i1;i1=m}if(i1-i0<2){i0=Math.max(0,i0-1);i1=Math.min(N,i1+1)}
+    if(!f.all&&!r.all&&f.j<r.j){const g=q=>{const k=q.j,h=q.st;return(3*q.e[k]-4*q.e[k-h]+q.e[k-2*h])/(2*ds)};tfRun(E,[[f.j,f.e[f.j],g(f)],...W.filter(w=>w[0]>f.j+.5&&w[0]<r.j-.5).map(w=>[w[0],w[1],null]),[r.j,r.e[r.j],-g(r)]],ds);for(let i=0;i<=N;i++)Y[i]=R[i]+(i<=f.j?f.e[i]:i>=r.j?r.e[i]:E[i]);return}
+    for(let i=0;i<=N;i++){const k=clamp((i-i0)/(i1-i0),0,1),w=k*k*(3-2*k);Y[i]=R[i]+f.e[i]*(1-w)+r.e[i]*w}}
+  if(T0.length)for(let it=0;it<24;it++){
+    let big=it?pin(it):0;for(const s of S1.keys()){const Y=s.yy,o=s.yo&&s.yo.length===Y.length?s.yo:s.yo=new Float32Array(Y.length);o.set(Y);shape(s);if(it)for(let i=0;i<Y.length;i++)big=Math.max(big,Math.abs(Y[i]-o[i])*.4)}
+    /* what each switch asks of the joints on its branch */
+    const claim=new Map(),ask=(n,dy,dg,d)=>{let c=claim.get(n);if(!c)claim.set(n,c=[]);c.push([dy,dg,d])};
+    for(const t of T0)for(const q of t.pr){const s=q.c.s,far=node(q.c.fw?s.b:s.a),fs=q.c.fw?s.bs:s.as,sg=fs?-1:1,P=q.P;
+      if(q.all){const e=k=>tfY(P[k][2],P[k][3])-s.ry[P[k][0]],k=P.length-1,g=k>1?(3*e(k)-4*e(k-1)+e(k-2))/(2*s.ds):0;ask(far,e(k),g*sg,0)}
+      else if(q.e&&q.e[2]<TF.R){const [e,g,len]=q.e;ask(far,tfH(e,g,0,0,TF.R,len),tfDH(e,g,TF.R,len)*sg,len)}}
+    for(const [s,L] of pins)if(!S1.has(s))for(const [n,fs,w,d] of [[node(s.a),s.as,L[0],L[0][0]*s.ds],[node(s.b),s.bs,L[L.length-1],(s.n-L[L.length-1][0])*s.ds]]){if(d<TF.R)ask(n,tfH(w[1],0,0,0,TF.R,d),tfDH(w[1],0,TF.R,d)*(fs?-1:1),d)}
+    const done=new Map(),Q=[...claim.keys()].map(n=>[Math.min(...claim.get(n).map(c=>c[2])),n]);
+    while(Q.length){let b=0;for(let i=1;i<Q.length;i++)if(Q[i][0]<Q[b][0])b=i;const [d,n]=Q.splice(b,1)[0];if(done.has(n))continue;
+      let w=0,y=0,g=0;const C=claim.get(n),hard=C.some(c=>c[2]==0);for(const [cy,cg,cd] of C){if(hard&&cd)continue;const k=(1-Math.min(.98,cd/TF.R))**2;w+=k;y+=cy*k;g+=cg*k}y/=w;g/=w;done.set(n,[y,g]);if(Math.abs(y)<.002&&Math.abs(g)<.0002)continue;
+      for(const sd of [0,1])for(const s of n.ends[sd]){const fw=s.a===n.id&&s.as===sd,m=node(fw?s.b:s.a),ms=fw?s.bs:s.as,D=d+s.len;if(S1.has(s)||s.len>=TF.R||D>=TF.R*3||m===n||done.has(m))continue;const p=sd?g:-g;ask(m,tfH(y,p,0,0,TF.R,s.len),tfDH(y,p,TF.R,s.len)*(ms?-1:1),D);Q.push([D,m])}}
+    const k=it<3?1:it<8?.6:.35,now=new Set();
+    for(const n of new Set([...done.keys(),...moved])){const [y,g]=done.get(n)||[0,0],ny=n.dy+(y-n.dy)*k,ng=n.dg+(g-n.dg)*k;big=Math.max(big,Math.abs(ny-n.dy),Math.abs(ng-n.dg)*20);n.dy=Math.abs(ny)<1e-5?0:ny;n.dg=Math.abs(ng)<1e-7?0:ng;if(n.dy||n.dg)now.add(n)}
+    for(const n of new Set([...moved,...now]))for(const s of segsOf(n))near.set(s,1);moved=now;
+    for(const s of near.keys())if(!S1.has(s))shape(s);
+    TF.it=it+1;TF.big=big;if(big<.0006&&it>1)break}
+  /* put the heights into the tables, and mark what changed */
+  for(const s of TK.segs.values()){const N=s.n,t=s.tab;let far=0;s.mv=S1.has(s)||near.has(s);if(s.mv||s.up){for(let i=0;i<=N;i++)far=Math.max(far,Math.abs(s.yy[i]-s.ry[i]-s.oy[i]))}
+    if(far>.002||s.up&&far&&!s.mv){s.up=false;for(let i=0;i<=N;i++){const e=s.oy[i]=s.yy[i]-s.ry[i];if(Math.abs(e)>.0004)s.up=true}
+      for(let i=0;i<=N;i++){const o=i*SW,i0=Math.max(0,i-1),i1=Math.min(N,i+1),g=s.rg[i]+(s.oy[i1]-s.oy[i0])/((i1-i0)*s.ds),h=hyp(t[o+3],t[o+5]);if(!h)continue;const l=Math.sqrt(1+g*g);t[o+1]=s.yy[i];t[o+3]=t[o+3]/h/l;t[o+5]=t[o+5]/h/l;t[o+4]=g/l}
+      s.dirty=true}
+    /* a bridge has a stone wall only where no other bridge piece goes on */
+    const w=(t[7]>0?bridgeGoesOn(node(s.a),s)?'a':'A':'')+(t[N*SW+7]>0?bridgeGoesOn(node(s.b),s)?'b':'B':'');
+    const z=Z.get(s)||null,k=w+(z?z.map(q=>[q.t.n.id,q.t.sd,q.i,q.t.right,q.t.Lb,q.t.clear,q.t.frog,q.u0.toFixed(1),q.fw?1:0].join()).join('/'):'');s.tz=z;if((s.zk||'')!==k){s.zk=k;s.dirty=true}}}
+/* what a switch looks like from close by, so that its blades and stand are made again when the track under them moved */
+const tfKey=n=>{const P={};let k='';for(const t of n.tn)if(t)for(const C of t.ch)for(const u of [0,t.Lb/2,t.Lb])k+=tfWalk(C,u,P).y.toFixed(3)+',';return k+(n.dy||0).toFixed(3)};
+/* the ties under a switch are long enough for both legs. A short track between two switches shares them half and half */
+function tfTie(s,d){let L=1,sh=0;const o={},q={};if(s.tz)for(const z of s.tz){const u=z.fw?z.u0+d:z.z-d,t=z.t;if(u>=t.clear)continue;if(z.i==1)return null;tfWalk(t.ch[1],u,o);const c=tfPiece(t.ch[1],u),e=c.fw?u-c.u0:c.z-u;if(c.s.tz&&c.s.tz.some(w=>w.t!==t&&w.i==1&&w.fw!==c.fw&&(w.fw?w.u0+e:w.z-e)<u))continue;tfWalk(t.ch[0],u,q);const l=(o.x-q.x)*-q.tz+(o.z-q.z)*q.tx;L=1+Math.abs(l)/2.55;sh=l/2*(z.fw?1:-1)}return[L,sh]}
+/* <<< TRACK FIX ADD-ON */
 
 /* =====================================================================
    START-UP AND MAIN LOOP
