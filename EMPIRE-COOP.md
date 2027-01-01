@@ -17,7 +17,9 @@ The starter purchase uses the through track first if available. If that track is
 
 ## Play
 
-Extract the ZIP first. Open index.html in a desktop browser with WebGL 2. Start Fast.html uses the low-resolution startup path. Compare Graphics.html opens six stopped scenes from the starter route. Pick a scene, then switch between Original and Astra or press Space. Save PNG exports the scene without the toolbar. Both views use the repaired geometry.
+Open index.html to play. Start Fast.html reduces startup resolution. Compare Graphics.html opens the photo viewer with 26 camera positions. Motion Lab.html starts at the Big Boy drivers with controls for stepping the wheels, applying brakes and operating cylinder drains. Trackside Photos.html opens the track details. Use Save PNG to capture the view without the toolbar.
+
+In Astra and Remastered modes, road dust and exhaust soot build up separately on each locomotive. Rain washes off dust faster than soot. The host saves these values and shares them with guests.
 
 In the game, Settings lets you change the renderer and quality. Auto starts conservatively, then adapts to frame time. Best and Ultra turn on additional depth-based fog and headlight scattering on supported hardware. If the graphics device resets, restart in Fast mode. Changing address or moving between a file and a server can change which browser saves are available. Export important maps before switching.
 
