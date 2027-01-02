@@ -25,3 +25,11 @@ Drive steam and diesel locomotives, build a railroad in Surveyor, or run a freig
 Keep the host tab open. Invite trusted players only. A WebRTC connection may reveal IP addresses to other players. Direct connections depend on both networks and the PeerJS signaling service.
 
 [Check the connection](https://abarber206.github.io/the-best-train-game-ever-cold-hollow-/crew-check.html) · [Relay fallback, local multiplayer and saves](EMPIRE-COOP.md)
+
+## Startup and graphics recovery
+
+[Fast mode](https://abarber206.github.io/the-best-train-game-ever-cold-hollow-/?light=1) opens the departures board over a still of Laurel Fork. The 3D scene starts when you choose an engine or enter the railroad. Crew invitations, touch devices, reduced motion and low memory also use the still. Desktop players can still watch the moving title sequence on the normal link.
+
+If the browser interrupts graphics, leave the tab open. The game offers **Resume in Fast mode** or **Resume with crew** when the graphics device recovers. In multiplayer the game applies your engine and train brakes while it keeps the room running. Check your controls after resuming. Restarting the page ends the connection.
+
+If direct multiplayer fails, [follow the relay guide](EMPIRE-COOP.md). The current launcher opens the regular game in the browser, so you can use your existing Empire save in the same profile. Keep the terminal link private. Only share **Copy invite** from the game.
