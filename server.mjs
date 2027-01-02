@@ -54,60 +54,92 @@ function validGuest(key,value){
     (value[1]===1||Array.isArray(value[1])&&value[1].length<=48&&value[1].every(Number.isInteger));
   return true;
 }
+// A room owns its seats. A short interruption replaces only the transport.
+const grace=30000;
+function broadcast(room,msg,skip){
+  for(const peer of room.values())if(peer!==skip&&peer.socket)send(peer.socket,msg);
+}
+function release(seat){
+  const {room,code,id,host}=seat;
+  if(room.get(id)!==seat)return;
+  clearTimeout(seat.timer);room.delete(id);
+  if(!host){broadcast(room,{left:id});return}
+  rooms.delete(code);
+  for(const peer of room.values()){
+    clearTimeout(peer.timer);
+    if(peer.socket){send(peer.socket,{error:'ended'});peer.socket.close(1000,'ended')}
+  }
+  room.clear();
+}
 hub.on('connection',(ws,req)=>{
-  let room,id,code,host=false,started=Date.now(),count=0;
+  let seat,started=Date.now(),count=0,final=false;
   ws.alive=true;
   ws.on('pong',()=>ws.alive=true);
   ws.on('error',()=>ws.terminate());
   const timer=setTimeout(()=>ws.terminate(),10000);
-  const others=msg=>{for(const peer of room.values())if(peer!==ws)send(peer,msg)};
+  function reject(reason){final=true;fail(ws,reason)}
   ws.on('message',(buf,binary)=>{
-    if(ws.readyState!==WebSocket.OPEN)return;
+    if(ws.readyState!==WebSocket.OPEN||final)return;
     if(Date.now()-started>=1000){started=Date.now();count=0}
-    if(binary||++count>60)return fail(ws,'limit');
+    if(binary||++count>60)return reject('limit');
     let msg;
-    try {msg=JSON.parse(buf.toString())}catch{return fail(ws,'invalid')}
-    if(!msg||typeof msg!=='object'||Array.isArray(msg))return fail(ws,'invalid');
-    if(!room){
-      if(msg.v!==3)return fail(ws,'old');
-      if(typeof msg.code!=='string'||!/^[A-Z0-9]{5}$/.test(msg.code))return fail(ws,'empty');
-      code=msg.code;
-      host=msg.role==='h';
-      if(host&&rooms.has(code))return fail(ws,'busy');
-      if(!host&&!rooms.has(code))return fail(ws,'empty');
-      if(host&&rooms.size>=64)return fail(ws,'limit');
-      if(!host&&rooms.get(code).size>=8)return fail(ws,'full');
-      if(host)rooms.set(code,new Map());
-      room=rooms.get(code);
+    try {msg=JSON.parse(buf.toString())}catch{return reject('invalid')}
+    if(!msg||typeof msg!=='object'||Array.isArray(msg))return reject('invalid');
+    if(!seat){
+      if(msg.v!==4)return reject('old');
+      const code=msg.code,host=msg.role==='h';
+      if(!host&&msg.role!=='c')return reject('invalid');
+      if(typeof code!=='string'||!/^[A-Z0-9]{5}$/.test(code))return reject('empty');
+      let room=rooms.get(code);
+      if(msg.resume!==undefined){
+        const saved=room?.get(msg.id);
+        if(!saved||saved.host!==host||typeof msg.resume!=='string'||msg.resume!==saved.token)return reject('expired');
+        seat=saved;clearTimeout(seat.timer);
+        const old=seat.socket;seat.socket=ws;
+        if(old)old.terminate();
+      }else{
+        if(host&&room)return reject('busy');
+        if(!host&&!room)return reject('empty');
+        if(host&&rooms.size>=64)return reject('limit');
+        if(!host&&room.size>=8)return reject('full');
+        if(!host&&[...room.values()].some(p=>p.host&&!p.socket))return reject('away');
+        if(host){room=new Map();rooms.set(code,room)}
+        const id=randomBytes(8).toString('hex');
+        const presence={r:host?'h':'c',v:4,nm:typeof msg.nm==='string'?msg.nm.slice(0,14):'Engineer',ci:Number.isInteger(msg.ci)?msg.ci:0};
+        seat={id,room,host,code,presence,token:randomBytes(32).toString('hex'),socket:ws};
+        room.set(id,seat);
+      }
       clearTimeout(timer);
-      id=randomBytes(8).toString('hex');
-      ws.presence={r:host?'h':'c',v:3,nm:typeof msg.nm==='string'?msg.nm.slice(0,14):'Engineer',ci:Number.isInteger(msg.ci)?msg.ci:0};
-      room.set(id,ws);
       const local=['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
-      send(ws,{me:id,lan:local?addresses:[],people:[...room].map(([key,p])=>[key,p.presence])});
-      others({id,patch:ws.presence});
+      // Only this socket receives its own recovery token.
+      send(ws,{me:seat.id,resume:seat.token,lan:local?addresses:[],people:[...room].map(([key,p])=>[key,p.presence,!p.socket])});
+      broadcast(room,{id:seat.id,patch:seat.presence,away:false},seat);
       return;
     }
-    if(!host&&buf.length>8192)return fail(ws,'limit');
+    const {host,room,id}=seat;
+    if(seat.socket!==ws||room.get(id)!==seat)return;
+    if(msg.leave===true){final=true;release(seat);ws.close(1000,'left');return}
+    if(!host&&buf.length>8192)return reject('limit');
     const keys=host?hostKeys:guestKeys;
-    const state={...ws.presence};
+    const state={...seat.presence};
     for(const [k,v] of Object.entries(msg)){
-      if(!keys.has(k)||(!host&&!validGuest(k,v)))return fail(ws,'invalid');
-      if(k==='nm'&&typeof v!=='string'||k==='ci'&&!Number.isInteger(v))return fail(ws,'invalid');
+      if(!keys.has(k)||(!host&&!validGuest(k,v)))return reject('invalid');
+      if(k==='nm'&&typeof v!=='string'||k==='ci'&&!Number.isInteger(v))return reject('invalid');
       if(v===null)delete state[k];else state[k]=v;
     }
-    if(Buffer.byteLength(JSON.stringify(state))>(host?64000:12000))return fail(ws,'limit');
-    ws.presence=state;
-    others({id,patch:msg});
+    if(Buffer.byteLength(JSON.stringify(state))>(host?64000:12000))return reject('limit');
+    seat.presence=state;
+    broadcast(room,{id,patch:msg},seat);
   });
   ws.once('close',()=>{
     clearTimeout(timer);
-    if(!room)return;
-    room.delete(id);
-    if(host){
-      rooms.delete(code);
-      for(const peer of room.values()){send(peer,{error:'ended'});peer.close(1000,'ended')}
-    }else others({left:id});
+    if(!seat||seat.socket!==ws||seat.room.get(seat.id)!==seat)return;
+    if(final){release(seat);return}
+    seat.socket=null;
+    if(!seat.host){delete seat.presence.k;delete seat.presence.m}
+    else for(const other of seat.room.values())delete other.presence.k;
+    broadcast(seat.room,{id:seat.id,away:true},seat);
+    seat.timer=setTimeout(()=>release(seat),grace);
   });
 });
 setInterval(()=>{
@@ -116,8 +148,10 @@ setInterval(()=>{
     ws.alive=false;
     ws.ping();
   }
-},45000).unref();
-server.listen(port,'0.0.0.0',()=>{
+},10000).unref();
+const testing=process.argv.includes('--test-local');
+server.listen(testing?0:port,testing?'127.0.0.1':'0.0.0.0',()=>{
+  if(testing){console.log('localhost:'+server.address().port);return}
   console.log('Cold Hollow is ready. Keep this window open while playing.');
   if(process.platform==='win32'&&process.argv.includes('--open'))spawn('explorer.exe',['http://localhost:'+port],{stdio:'ignore'}).on('error',()=>console.log('Open the address above in your browser.'));
   console.log('On this computer     http://localhost:'+port);
