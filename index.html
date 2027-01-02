@@ -15558,7 +15558,18 @@ canvas.addEventListener('webglcontextlost',e=>{
   const d=document.createElement('dialog');d.id='recoverGraphics';
   d.style.cssText='display:block!important;margin:auto;max-width:min(400px,85vw);border:1px solid #998568;background:#172124;color:#eee8d8;padding:22px;border-radius:12px;font:16px/1.45 system-ui';
   d.innerHTML='<strong>Graphics interrupted</strong><p>The browser stopped drawing the railroad. Restart with lower resolution and simpler lighting. Reloading ends any active crew connection.</p><button class="b go">Restart in Fast mode</button> <button class="b">Reload</button>';
+  // The inline display override needed above the photo UI also overrides
+  // the default hidden state of a closed dialog. Remove it when dismissed.
+  d.addEventListener('close',()=>d.remove(),{once:true});
   document.body.append(d);d.showModal();
+  if(QS.has('photos'))canvas.addEventListener('webglcontextrestored',()=>{
+    if(!d.open||!document.getElementById('photoView'))return;
+    d.querySelector('strong').textContent='Graphics restored';
+    d.querySelector('p').textContent='You can redraw this view with a lighter sky or reload the game.';
+    const resume=d.querySelector('button');
+    resume.textContent='Resume photo';
+    resume.onclick=()=>{d.close();d.remove();$('lookBtn').click()};
+  },{once:true});
   d.querySelector("button").onclick=()=>{
     const url=new URL(location.href);url.searchParams.set('light','1');url.searchParams.set('q','0');location.replace(url.href)
   };
@@ -15572,7 +15583,11 @@ setTimeout(manWarm,3500);
 function begin(mode,loco){setTimeout(manWarm,2500);SND.init();filmStop();$('title').classList.add('gone');setTimeout(()=>$('title').hidden=true,650);$('top').hidden=$('side').hidden=false;if(loco){selectLoco(loco,true);CAM.sel=loco}CAM.on=null;CAM.dist=22;CAM.yaw=innerWidth<innerHeight?2.68:2.5;CAM.pitch=innerWidth<innerHeight?.13:.1;CAM.mode=2;setMode(mode);setCam(2);if(mode=='surveyor')buildSurv();canvas.focus({preventScroll:true});resize();syncTop();UI.idle=false}
 async function boot(){const say=(p,t)=>{$('bar').firstElementChild.style.width=p+'%';$('lamp').style.transform='scale('+(.05+Math.pow(p/100,2.1)*.75).toFixed(3)+')';$('loadt').textContent=t;return new Promise(r=>setTimeout(r,16))};
   try{await say(12,'Shaping the valley');initTerrainMeshes();if(document.fonts&&document.fonts.load)await Promise.race([Promise.all([document.fonts.load('800 20px "Big Shoulders Display"'),document.fonts.load('600 15px Overpass')]),new Promise(r=>setTimeout(r,2500))]).catch(()=>{});
-    await say(30,'Laying track and planting trees');const st=starterRoute();netBase();await say(72,'Raising steam');setSky(true);resize();CAM.sel=st.cars[0];filmStart();for(let i=0;i<20;i++)tick(.05);FILM.t=0;draw();await say(100,'Ready');draw();
+    await say(30,'Laying track and planting trees');const st=starterRoute();netBase();await say(72,'Raising steam');setSky(true);resize();CAM.sel=st.cars[0];filmStart();for(let i=0;i<20;i++)tick(.05);FILM.t=0;
+    // Photo mode draws its own camera. Avoid two discarded title shots and
+    // compiling the same materials under two sky and lighting configurations.
+    if(!QS.has('photos'))draw();
+    await say(100,'Ready');if(!QS.has('photos'))draw();
     $('load').hidden=true;$('start').hidden=false;$('title').classList.remove('solid');$('intro').classList.add('off');setTimeout(()=>$('intro').hidden=true,1200);$('goPick').dataset.s=allTypes().length+' types';if(QS.has('photos')){openRailPhotos();return}frontDoor();boardOpen();crewArrival();
     running=!QS.has('still');last=performance.now();if(running)requestAnimationFrame(loop)}
   catch(e){console.error(e);$('loadt').textContent='Something went wrong while starting: '+e.message+'. This game needs WebGL 2; try Chrome, Edge or Safari.'}}
@@ -17362,7 +17377,7 @@ function openRailPhotos(){
     if(shotTrain){
       const gp=shotTrain.cars[0];setLivery(gp,11);
       views.push(['GP9 · Across the tracks',22,0,44,depotView([41.6,2.36,-3.14],[34.2,2.23,0])],
-        ['GP9 · Platform side',22,0,53,depotView([27.4,4.65,12],[30,2.05,0])],
+        ['GP9 · Platform side',22,0,50,depotView([42,4.3,11.9],[31.5,2.04,0])],
         ['GP9 · Steel in the rain',16.65,.83,39,depotView([37.9,2.02,-3.32],[33.3,2.63,-1])]);
     }
   }
@@ -17372,7 +17387,7 @@ function openRailPhotos(){
   document.body.append(bar);
   const supportsClouds=renderer.capabilities.isWebGL2;
   $('volumeBtn').hidden=!supportsClouds;
-  let index=views.length>nightStart?nightStart:QS.has('exhaust')?smokeStart:QS.has('weather')?weatherStart:QS.has('motion')&&targets.length?motionStart:QS.has('trackside')&&views.length>trackStart?trackStart:industrialStart,style=lightBoot&&!QS.has('nightshift')?0:supportsClouds?2:1;
+  let index=views.length>nightStart?nightStart+(QS.has('across')?0:1):QS.has('exhaust')?smokeStart:QS.has('weather')?weatherStart:QS.has('motion')&&targets.length?motionStart:QS.has('trackside')&&views.length>trackStart?trackStart:industrialStart,style=lightBoot?(QS.has('nightshift')?1:0):supportsClouds?2:1;
   $('photoView').value=String(index);
   const notice=document.createElement('div');notice.id='benchInfo';
   notice.style.cssText='flex-basis:100%;font-size:13px;color:#eddbb0;text-align:center;padding:3px';
