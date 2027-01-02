@@ -1,5 +1,7 @@
 @echo off
 setlocal
+set "relayOptions="
+if /i "%~1"=="--internet" set "relayOptions=--internet"
 cd /d "%~dp0"
 where node >nul 2>nul
 if errorlevel 1 (
@@ -17,5 +19,5 @@ if not exist node_modules\ws\package.json (
  )
 )
 set PORT=8080
-node server.mjs --open
+node server.mjs --open %relayOptions%
 pause

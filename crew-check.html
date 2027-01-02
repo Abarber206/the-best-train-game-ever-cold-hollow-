@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cold Hollow • Crew connection check</title>
+<style>
+*{box-sizing:border-box} body{margin:0;background:#111d21;color:#f2eddb;font:16px/1.48 system-ui,sans-serif;min-height:100vh;display:grid;place-items:center}
+main{width:min(590px,92%);margin:32px auto}header,li,footer{display:flex;align-items:center;gap:16px}
+header{color:#edc475;font:700 14px monospace;letter-spacing:.16em;border-bottom:2px solid;padding-bottom:16px}
+svg{width:52px;fill:none;stroke:currentColor;stroke-width:2}
+h1{font-size:clamp(27px,6vw,40px);line-height:1.05;letter-spacing:-.04em;margin:32px 0 14px}
+ol{padding:0;list-style:none;border:1px solid #415452;border-radius:10px;overflow:hidden;margin:25px 0 16px}
+li{background:#1e3033;padding:16px 19px;border-bottom:1px solid #415452;font-weight:650}li:last-child{border:0}
+li:before{content:'';width:13px;height:13px;background:#465858;border:2px solid #142124;border-radius:50%}
+li[data-state=Ready]:before{background:#68d49a}li[data-state=Testing]:before{background:#efbc56}li[data-state=Failed]:before{background:#ff806e}
+li:after{content:attr(data-state);font:13px monospace;color:#c6d7d1;margin-left:auto}
+p{color:#bed0ca}footer{flex-wrap:wrap;margin-top:24px}a{color:#efd29e}button{font:inherit;font-weight:700;cursor:pointer;background:#edc475;padding:12px 21px;border:0;border-radius:6px;color:#132023}
+button:disabled{opacity:.6}#result{color:#f3dfb7;min-height:52px}small{display:block;color:#9fb6b3;margin-top:26px}
+</style></head><body><main>
+<header><svg viewBox="0 0 54 32" aria-hidden="true"><path d="M1 24 15 5l8 9L32 2l21 22H1m8 6h36M21 30l5-6m7 6-5-6M10 12l6 2 3-4m6 2 5 1 3-4 7 3"/></svg>COLD HOLLOW &nbsp; / &nbsp; CREW</header>
+<h1>Internet connection check</h1>
+<p>Test a temporary room and a second player in this browser. No game save, camera or microphone is needed.</p>
+<ol><li data-state="Waiting">Browser support</li><li data-state="Waiting">Internet lobby</li><li data-state="Waiting">Train controls</li><li data-state="Waiting">Track data</li></ol>
+<div role="status" id="result">Run this check on both devices. Your friend’s network can still affect a real connection.</div>
+<footer><button id="start">Run check</button><a href="./">Play Cold Hollow</a><a href="https://github.com/Abarber206/the-best-train-game-ever-cold-hollow-/blob/main/EMPIRE-COOP.md">Relay guide</a></footer>
+<small>The check uses PeerJS Cloud for signaling. If two networks cannot connect directly, the host can use the Internet Relay launcher and send its full invite.</small>
+</main><script src="./internet.js?v=1"></script><script>
+const rows=[...document.querySelectorAll('li')],result=document.querySelector('#result'),start=document.querySelector('#start');
+start.onclick=async()=>{
+  start.disabled=true;rows.forEach(row=>row.dataset.state='Waiting');
+  let host,guest,done=false,step=0,timer;
+  const progress=(i,msg)=>{step=i;rows.forEach((row,j)=>row.dataset.state=j<i?'Ready':j===i?'Testing':'Waiting');result.textContent=msg};
+  const finish=(ok,msg)=>{if(done)return;done=true;clearTimeout(timer);rows[step].dataset.state=ok?'Ready':'Failed';result.textContent=msg;guest?.close();host?.close();start.disabled=false;start.textContent='Run again'};
+  const bad=()=>finish(false,'Connection failed. Check your network and any browser restrictions, or use the relay guide.');
+  const code=Array.from(crypto.getRandomValues(new Uint8Array(10)),n=>'BCDFGHJKLMNPQRSTVWXZ2456789'[n%27]).join('');
+  const payload='rail'.repeat(8192);
+  progress(0,'Loading the browser connection tools…');
+  try{
+    await HollowNet.ready();
+    progress(1,'Registering a temporary host with PeerJS…');
+    host=await HollowNet.host(code,'Check',0,()=>{
+      if(step===2&&!done&&host?.peers().some(p=>p.d.k?.[3]?.[0]===5)){
+        progress(3,'Sending a 32 KB track update to the guest…');
+        host.send({C:['check',0,1,payload]})
+      }
+    });
+    progress(2,'Connecting a guest and sending a throttle command…');
+    timer=setTimeout(bad,24000);
+    guest=new HollowNet.Guest(code);
+    guest.onclose=bad;
+    guest.onopen=()=>guest.send(JSON.stringify({v:4,role:'c',code}));
+    guest.onmessage=e=>{
+      const m=JSON.parse(e.data);
+      if(m.error)return bad();
+      if(m.me)guest.send(JSON.stringify({k:[1,0,0,[5]]}));
+      if(m.patch?.C?.[3]===payload)finish(true,'Passed. Two peers exchanged controls and a 32 KB update. You can now try a real invite with a friend.')
+    }
+  }catch{bad()}
+}
+</script></body></html>

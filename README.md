@@ -20,8 +20,8 @@ Drive steam and diesel locomotives, build a railroad in Surveyor, or run a freig
 
 ## Play with friends
 
-GitHub Pages runs the single-player game. For multiplayer, the host downloads the repository using **Code → Download ZIP**, extracts it and installs Node.js LTS with npm. On Windows, open **Start Cold Hollow.cmd**. On other systems, run `npm install --omit=dev` and then `npm start` in the extracted folder. Everyone plays at the host’s server address.
+[Open the game](https://abarber206.github.io/the-best-train-game-ever-cold-hollow-/) and choose **Play with friends → Host Internet**. For Railroad Empire, first open the company in Driver with a spare idle engine and choose **Host Empire online**. Send **Copy invite** privately. Your friend opens it, picks a name and presses **Join**. You can also enter the ten-character code in the same public game. No home server is required for direct connections.
 
-Both Sandbox and Railroad Empire use the included server. Keep the tab open during a brief connection loss. The server reserves the disconnected driver's seat for 30 seconds. The host can share small track edits while the crew is playing.
+Keep the host tab open. Invite trusted players only. A WebRTC connection may reveal IP addresses to other players. Direct connections depend on both networks and the PeerJS signaling service.
 
-[Read the full guide](EMPIRE-COOP.md) for joining a room, moving saves and checking the server.
+[Check the connection](https://abarber206.github.io/the-best-train-game-ever-cold-hollow-/crew-check.html) · [Relay fallback, local multiplayer and saves](EMPIRE-COOP.md)
