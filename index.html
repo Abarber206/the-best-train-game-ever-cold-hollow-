@@ -7980,11 +7980,23 @@ async function internetCrew(){
   await window.HollowNet.ready();
   return window.HollowNet
 }
-const crewTicket=(location.hash.match(/^#crew=[A-Z0-9]{5}&ticket=([a-f0-9]{48})$/i)||[])[1];
-const relayHost=QS.has('relay')&&['localhost','127.0.0.1'].includes(location.hostname);
+// Only the fixed game origin may connect to a named Quick Tunnel.
+function relayRoute(loc){
+  const hosted=loc.origin===new URL(publicGame).origin;
+  const host=hosted&&loc.hash.match(/^#bridge=([a-z0-9-]{1,63})&pair=([a-f0-9]{64})$/);
+  const guest=loc.hash.match(/^#crew=([A-Z0-9]{5})&ticket=([a-f0-9]{48})(?:&bridge=([a-z0-9-]{1,63}))?$/);
+  const slug=host?.[1]||guest?.[3];
+  if(slug&&(!hosted||slug.startsWith('-')||slug.endsWith('-')))return null;
+  if(!host&&!guest)return null;
+  return {url:slug?'https://'+slug+'.trycloudflare.com':'',pair:host?.[2],ticket:guest?.[2],code:guest?.[1]}
+}
+const bridge=relayRoute(location),crewTicket=bridge?.ticket;
+if(bridge?.url)history.replaceState(null,'',location.pathname+location.search);
+const relayHost=!!bridge?.pair||(QS.has('relay')&&['localhost','127.0.0.1'].includes(location.hostname));
 function crewSocket(code,role,direct=null){
   return new Promise((resolve,reject)=>{
-    const url=new URL('/crew',direct?publicGame:location.href);
+    const via=!direct&&bridge?.url&&(role==='h'?bridge.pair:bridge.code===code);
+    const url=new URL('/crew',via?bridge.url:direct?publicGame:location.href);
     url.protocol=location.protocol==='https:'?'wss:':'ws:';
     const peers=new Map();
     let ws,me='',token,reason='',connecting=true,deadline=0,delay=350,timer,retry,closed=false;
@@ -8025,7 +8037,7 @@ function crewSocket(code,role,direct=null){
       if(closed||ws!==s)return;
       clearTimeout(timer);clearTimeout(watchdog);ws=null;
       if(s&&s.readyState<2)s.close();
-      if(!me)return stop(direct?(s?.problem||'blocked'):'none');
+      if(!me)return stop(direct?(s?.problem||'blocked'):via?'relayDown':'none');
       if(!deadline)deadline=Date.now()+30000;
       connecting=true;
       const left=deadline-Date.now();
@@ -8039,7 +8051,7 @@ function crewSocket(code,role,direct=null){
       let s;
       try{s=ws=direct?new direct.Guest(code):new WebSocket(url)}catch{return broken(ws)}
       timer=setTimeout(()=>broken(s),me?Math.min(direct?10000:4000,deadline-Date.now()):direct?24000:10000);
-      s.onopen=()=>{if(ws===s&&!closed)s.send(JSON.stringify({code,role,v:4,nm:NET.nm||'Engineer',ci:NET.ci,...(role==='c'&&!direct&&crewTicket?{ticket:crewTicket}:{}),...(me?{id:me,resume:token}:{})}))};
+      s.onopen=()=>{if(ws===s&&!closed)s.send(JSON.stringify({code,role,v:4,nm:NET.nm||'Engineer',ci:NET.ci,...(role==='c'&&!direct&&crewTicket&&code===bridge.code?{ticket:crewTicket}:{}),...(via&&role==='h'&&!me?{pair:bridge.pair}:{}),...(me?{id:me,resume:token}:{})}))};
       s.onerror=s.onclose=()=>broken(s);
       s.onmessage=e=>{
         if(s!==ws||closed)return;
@@ -8051,6 +8063,7 @@ function crewSocket(code,role,direct=null){
           clearTimeout(timer);
           const back=!!me;
           if(back&&msg.me!==me)return stop('expired');
+          if(via&&role==='h'&&msg.pair)bridge.pair=msg.pair;
           me=msg.me;token=msg.resume;peers.clear();link.lan=msg.lan;link.remote=msg.remote;link.ticket=msg.ticket;
           for(const [id,d,away] of msg.people)peers.set(id,{id,d,away,me:id===me});
           connecting=false;deadline=0;delay=350;
@@ -8182,7 +8195,11 @@ function crewInvite(){
   // Preserve the project path on GitHub Pages. A friend's localhost would
   // refer to their computer, so direct guests use the public game instead.
   if(NET.ln.internet)return (location.hostname.endsWith('.github.io')?location.origin+location.pathname:publicGame)+'#crew='+NET.code;
-  if(NET.ln.remote)return NET.ln.remote+'/#crew='+NET.code+'&ticket='+NET.ln.ticket;
+  if(NET.ln.remote){
+    const slug=NET.ln.remote.match(/^https:\/\/([a-z0-9-]{1,63})\.trycloudflare\.com$/)?.[1];
+    const invite='#crew='+NET.code+'&ticket='+NET.ln.ticket;
+    return slug?publicGame+invite+'&bridge='+slug:NET.ln.remote+'/'+invite
+  }
   if(crewTicket)return '';
   const local=['localhost','127.0.0.1','[::1]'].includes(location.hostname);
   const root=local ? NET.ln.lan?.[0] : location.origin;
@@ -8201,7 +8218,8 @@ function crewCopy(button,value){
   if(navigator.clipboard)navigator.clipboard.writeText(value).then(done,fallback);else fallback();
 }
 function crewArrival(){
-  const m=location.hash.match(/^#crew=([A-Z0-9]{5}(?:[A-Z0-9]{5})?)(?:&ticket=[a-f0-9]{48})?$/i);
+  if(bridge?.pair){toast('Relay available. Open your company in Driver, then choose Play with friends → Host via relay.',9000);return}
+  const m=bridge?.code?[null,bridge.code]:location.hash.match(/^#crew=([A-Z0-9]{5}(?:[A-Z0-9]{5})?)(?:&ticket=[a-f0-9]{48})?$/i);
   if(!m)return;
   mpBox();
   if($('mpi')){
@@ -8215,6 +8233,7 @@ async function netLink(code,role){
     const api=await internetCrew();
     return role==='h'?api.host(code,NET.nm||'Engineer',NET.ci,netHear):crewSocket(code,role,api)
   }
+  if(bridge?.url&&(role==='h'?bridge.pair:bridge.code===code))return crewSocket(code,role);
   if(directOnly&&!window.claude?.use)throw {crew:'localCode'};
   if(!window.claude?.use && /^https?:$/.test(location.protocol))return crewSocket(code,role);
   return legacyRoom(code);
@@ -8378,11 +8397,11 @@ async function netJoin(code,say){if(EMP.on)return 'menu';NET.lastError='';const 
 function netLeave(){NET.offline=false;netEnd(CompanyCrew.active?'Left the company. The host keeps your progress.':NET.guest?'You left the room. To keep this copy, open My saves':'Room closed')}
 
 /* ---------- the room window ---------- */
-const MPW={invite:'Use the complete relay link your friend sent. A code alone cannot open this room.',notready:'Wait for the relay launcher to print the host address.',signal:'Could not reach PeerJS. Check the internet connection or try the relay launcher.',rtc:'This browser cannot open a WebRTC data channel. Try another browser or a relay invite.',blocked:'Could not reach your friend directly. Keep the host tab open. If joining still fails, the host can use Start Internet Relay and share its new link.',localCode:'A five-character code belongs to a server. Open its full invite or ask your friend to host an Internet room.',expired:'The connection expired. Rejoin with your room code.',away:'The host is reconnecting. Try again in a few seconds.',needTrain:'Park an unused engine or buy a second train here first.',save:'The Empire could not be saved. Check storage before hosting.',driver:'Switch back to Driver before starting a room.',menu:'Save and exit, then choose Play with friends on the main menu.',none:'Open the full server invite or use an Internet room.',ended:'The host closed the room.',limit:'The server is at capacity. Try a smaller layout or try again later.',invalid:'The server could not accept this game update. Reload both copies.',noseat:'Every engine is taken. Ask the host to add another locomotive.',busy:'No free room could be opened. Try again.',empty:'Nobody is running a railroad under that code. Check the letters, and that your friend still has the page open.',old:'Your friend has a different version of the game open. Both reload the page, then try again.',full:'That railroad already has a full crew.',lost:'The connection was lost. Try again.',slow:'The railroad took too long to arrive. Try again.'};
+const MPW={relayDown:'Could not reach the relay. Leave the launcher open, give it a few seconds and retry. If restarted, use the new invite.',invite:'Use the complete relay link your friend sent. A code alone cannot open this room.',notready:'Wait for the relay launcher to print the host address.',signal:'Could not reach PeerJS. Check the internet connection or try the relay launcher.',rtc:'This browser cannot open a WebRTC data channel. Try another browser or a relay invite.',blocked:'Could not reach your friend directly. Keep the host tab open. If joining still fails, the host can use Start Internet Relay and share its new link.',localCode:'A five-character code belongs to a server. Open its full invite or ask your friend to host an Internet room.',expired:'The connection expired. Rejoin with your room code.',away:'The host is reconnecting. Try again in a few seconds.',needTrain:'Park an unused engine or buy a second train here first.',save:'The Empire could not be saved. Check storage before hosting.',driver:'Switch back to Driver before starting a room.',menu:'Save and exit, then choose Play with friends on the main menu.',none:'Open the full server invite or use an Internet room.',ended:'The host closed the room.',limit:'The server is at capacity. Try a smaller layout or try again later.',invalid:'The server could not accept this game update. Reload both copies.',noseat:'Every engine is taken. Ask the host to add another locomotive.',busy:'No free room could be opened. Try again.',empty:'Nobody is running a railroad under that code. Check the letters, and that your friend still has the page open.',old:'Your friend has a different version of the game open. Both reload the page, then try again.',full:'That railroad already has a full crew.',lost:'The connection was lost. Try again.',slow:'The railroad took too long to arrive. Try again.'};
 let mpMsg='';function netStat(){const e=$('mpmsg');if(e&&NET.wsig&&NET.Cn)e.textContent='Loading the railroad: '+Math.round(NET.C?NET.C.size/NET.Cn*100:100)+'%'}
 function mpCrew(){const L=[[NET.nm||'Engineer',SIM.player,true,NET.ci,NET.host]];for(const p of NET.P.values())L.push([p.nm,p.host?netVeh(NET.hv):netVeh(NET.R[p.id]&&NET.R[p.id][0]),false,p.ci,p.host]);return L}
 function mpBox(){const on=NET.on&&!NET.first;openBox(on?`<h2>Your crew</h2><div id="mpb">${CompanyCrew.offer()}<p>${NET.ln.internet?'Internet room · Share this private invite with your friends anywhere. Keep the host tab open.':NET.ln.remote?'Internet relay · Send the full link. Leave the relay terminal open.':'Server room · A local Wi-Fi address only works on your network. For friends elsewhere use Host Internet.'}</p><div id="mpcode"><b>${esc(NET.code)}</b><button class="b" id="mpcp">Copy code</button></div>${NET.ln.online&&crewInvite()?'<div id="crewShare"><input readonly aria-label="Crew invitation" id="crewURL" value="'+esc(crewInvite())+'"><button class="b" id="crewCopy">Copy invite</button></div>':''}<ul id="mpl"></ul>${NET.host?'<p>You run the railroad: only you can build and set the weather. If you close the page, the room closes.</p>':CompanyCrew.active?'<p>You share company earnings. The host manages the tracks, trains and saves.</p>':'<p>The host runs the railroad and does the building. You can drive, walk, throw switches and give other trains orders.</p>'}</div><div class="rw"><button class="b" id="mpx">${NET.host?'Close the room':'Leave the room'}</button><button class="b go" data-x>Back to the railroad</button></div>`
-  :`<h2>Play with friends</h2><div id="mpb">${CompanyCrew.offer()}<p>Up to ${MPMAX} people can drive together. Internet rooms use PeerJS to connect browsers. Other players may see your IP address. Only invite friends you trust.</p><label class="mpf"><span>Your name</span><input id="mpn" maxlength="14" autocomplete="off" spellcheck="false" value="${esc(NET.nm)}" placeholder="Engineer"></label><div class="mpf"><span id="mpol">Your overalls</span><div id="mpo" role="group" aria-labelledby="mpol">${MANC.map((c,i)=>`<button class="sw${i==NET.ci?' on':''}" data-o="${i}" aria-label="${c.n}" aria-pressed="${i==NET.ci}"><i style="background:${c.sh}"></i><i style="background:${c.den}"></i><i style="background:${c.neck}"></i></button>`).join('')}</div></div><div id="mpj"><div><h3>Internet room</h3><p>For friends on different networks. Share the link after hosting.</p><button class="b go" id="mph">Host Internet</button>${!directOnly?'<button class="b" id="mpLocal">Host on this server</button>':''}</div><div><h3>Join a friend</h3><p>Enter their 10-character Internet code or open their invite link.</p><div class="rw"><input id="mpi" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Room code" placeholder="CODE"><button class="b go" id="mpg">Join</button></div></div></div><p id="mpmsg" role="status">${esc(mpMsg)}</p><p class="nethelp"><a href="./crew-check.html" target="_blank" rel="noopener">Check Internet connection</a> · <a href="https://github.com/Abarber206/the-best-train-game-ever-cold-hollow-/blob/main/EMPIRE-COOP.md" target="_blank" rel="noopener">Relay setup</a></p></div><div class="rw"><button class="b" data-x>Close</button></div>`);mpMsg='';
+  :`<h2>Play with friends</h2><div id="mpb">${CompanyCrew.offer()}<p>Up to ${MPMAX} people can drive together. Internet rooms use PeerJS to connect browsers. Other players may see your IP address. Only invite friends you trust.</p><label class="mpf"><span>Your name</span><input id="mpn" maxlength="14" autocomplete="off" spellcheck="false" value="${esc(NET.nm)}" placeholder="Engineer"></label><div class="mpf"><span id="mpol">Your overalls</span><div id="mpo" role="group" aria-labelledby="mpol">${MANC.map((c,i)=>`<button class="sw${i==NET.ci?' on':''}" data-o="${i}" aria-label="${c.n}" aria-pressed="${i==NET.ci}"><i style="background:${c.sh}"></i><i style="background:${c.den}"></i><i style="background:${c.neck}"></i></button>`).join('')}</div></div><div id="mpj"><div><h3>Internet room</h3><p>For friends on different networks. Share the link after hosting.</p><button class="b go" id="mph">Host Internet</button>${!directOnly||relayHost?'<button class="b" id="mpLocal">Host on this server</button>':''}</div><div><h3>Join a friend</h3><p>Enter their 10-character Internet code or open their invite link.</p><div class="rw"><input id="mpi" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Room code" placeholder="CODE"><button class="b go" id="mpg">Join</button></div></div></div><p id="mpmsg" role="status">${esc(mpMsg)}</p><p class="nethelp"><a href="./crew-check.html" target="_blank" rel="noopener">Check Internet connection</a> · <a href="https://github.com/Abarber206/the-best-train-game-ever-cold-hollow-/blob/main/EMPIRE-COOP.md" target="_blank" rel="noopener">Relay setup</a></p></div><div class="rw"><button class="b" data-x>Close</button></div>`);mpMsg='';
   CompanyCrew.bind();
   if(EMP.on&&!on){
     $('mph').textContent='Host Empire online';
@@ -8399,9 +8418,20 @@ function mpBox(){const on=NET.on&&!NET.first;openBox(on?`<h2>Your crew</h2><div 
   const start=async internet=>{if(await go(()=>netHost(internet),internet?'Opening an Internet room…':'Opening a server room…'))if(T)depart(()=>{begin('driver',VEH.find(v=>v.type=='bigboy'));mpBox()},true);else mpBox()};
   $('mph').addEventListener('click',()=>start(true));
   $('mpLocal')?.addEventListener('click',()=>start(false));
-  if(relayHost){$('mpLocal').textContent='Host via relay';$('mph').hidden=true}
-  if(crewTicket){$('mph').parentElement.hidden=true}
-  if(!directOnly)$('mpj').lastElementChild.querySelector('p').textContent='Use a 10-character Internet code or a 5-character code from this server.';
+  if(relayHost||crewTicket){
+    $('mpb').querySelector(':scope > p').textContent='Relay session · The host keeps the launcher open. Only share the in-game invite with trusted friends.';
+    if(relayHost){
+      const b=$('mpLocal');
+      b.textContent='Host via relay';b.classList.add('go');$('mph').hidden=true;
+      b.parentElement.querySelector('h3').textContent=EMP.on?'Empire relay':'Internet relay';
+      b.parentElement.querySelector('p').textContent=bridge?.pair?'Use this option only if you started the launcher on your PC. Your saves stay on this site.':'Host through the launcher and send a private invite.'
+    }else{
+      $('mpi').readOnly=true;
+      $('mpg').closest('#mpj > div').querySelector('p').textContent='Your private invite is loaded. Pick a name and join the crew.'
+    }
+  }
+  if(crewTicket){$('mph').parentElement.hidden=true;$('mpi').value=bridge.code}
+  if(!directOnly&&!crewTicket)$('mpj').lastElementChild.querySelector('p').textContent='Use a 10-character Internet code or a 5-character code from this server.';
   const join=async()=>{const c=$('mpi').value.toUpperCase().replace(/[^A-Z0-9]/g,'');if(c.length!==5&&c.length!==10){say('Check the code. Internet rooms have 10 characters and server rooms have 5.');$('mpi').focus();return}if(T)filmStop();if(await go(()=>netJoin(c,say),'Looking for the room')){closeBox();const v=SIM.player,f=()=>{begin('driver',null);CAM.sel=SIM.player;setCam(2);toast('You are driving the '+(SIM.player?SIM.player.def.name:'train')+(CompanyCrew.active?'. Your deliveries count for the company.':'. Pick another engine under Trains'),6000)};T?depart(f,true):f()}else if(T&&!FILM.on&&!$('title').hidden)filmStart()};$('mpg').addEventListener('click',join);$('mpi').addEventListener('keydown',e=>{if(e.key=='Enter')join()})}
 function mpList(){const u=$('mpl');if(!u)return;const s=mpCrew().map(([n,v,me,ci,h])=>`<li><i style="background:${MANC[ci].den};border-color:${MANC[ci].neck}"></i><b>${esc(n)}${me?' (you)':''}</b><span>${v?esc(v.def.name):'On foot'}${h?', host':''}</span></li>`).join('');if(u._s!==s){u._s=s;u.innerHTML=s}}
 function netDress(){WALK.ci=NET.ci;if(WALK.man){scene.remove(WALK.man,WALK.vm);disposeTree(WALK.man);disposeTree(WALK.vm);WALK.man=WALK.vm=null;if(CAM.mode==5&&SIM.mode=='driver')walkStart()}if(NET.on)netPost({nm:NET.nm||'Engineer',ci:NET.ci})}

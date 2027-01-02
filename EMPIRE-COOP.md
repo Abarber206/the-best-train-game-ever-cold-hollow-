@@ -17,8 +17,9 @@ For a temporary test session via a relay, only the host needs these steps. This 
 
 1. Download **Code → Download ZIP** from [GitHub](https://github.com/Abarber206/the-best-train-game-ever-cold-hollow-) and extract it. Install [Node.js LTS](https://nodejs.org/) with npm and [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) on the host. Make sure the cloudflared command is available. Stop any old Cold Hollow server first.
 2. On Windows open **Start Internet Relay.cmd**. Elsewhere run `npm install --omit=dev` and `node server.mjs --internet`. Keep the terminal open. Only the game server is shared. No router ports need opening.
-3. Open the **localhost** link printed in the terminal on the host computer. If your save lives at a different web address, export it there first and import it on this computer. Choose **Play with friends → Host via relay**. In Empire, do this in Driver with a spare train.
-4. Send the **full Copy invite link** to your friend. The private invite includes a ticket. Never post it publicly. A five-character server code alone will not get someone in. The friend needs just a browser. Stop the relay with Ctrl+C when done.
+3. The launcher opens a private link to the regular GitHub Pages game on Windows. On other systems, open the private link printed in the terminal. Use the same browser profile you normally play in to see your saves. For a save made on localhost, use the local address in the terminal instead. Keep the launcher running. Only use a host link from your own launcher. It gives the tab permission to host, and is exchanged on first successful use. Restart the launcher for a fresh link if you reload.
+4. Choose **Play with friends → Host via relay**. For Railroad Empire, load the company first, switch to Driver and park a spare locomotive. Send only the in-game **Copy invite** link. The guest opens it on GitHub Pages, picks a name and presses **Join**. It uses secure WebSockets through the temporary tunnel, so it can work when a direct WebRTC connection fails. No need to transfer the save or open a router port.
+5. Keep the host tab and launcher open. The full invite is private and contains the guest ticket. If the relay restarts, create a new room and send a new invitation. Stop the launcher with Ctrl+C to end sharing.
 
 ## Local network option
 

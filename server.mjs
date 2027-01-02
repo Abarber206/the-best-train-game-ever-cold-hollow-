@@ -9,6 +9,10 @@ import { WebSocketServer, WebSocket } from 'ws';
 const html = readFileSync(new URL('./index.html', import.meta.url));
 const remoteMode=process.argv.includes('--internet');
 let publicURL='',tunnel;
+// The launcher can pair a tab on the public game origin. The one-time
+// owner key is separate from every room's guest ticket and resume tokens.
+const game='https://abarber206.github.io/the-best-train-game-ever-cold-hollow-/';
+let pairing=remoteMode?randomBytes(32).toString('hex'):null;
 const files=new Map([['/internet.js','text/javascript'],['/crew-check.html','text/html']]);
 const port = Number(process.env.PORT || 8080);
 let interfaces = {};
@@ -38,12 +42,14 @@ server.on('upgrade',(req,socket,head)=>{
   let origin;
   try { origin = new URL(req.headers.origin); } catch { return socket.destroy(); }
   if (req.url !== '/crew' || !['http:','https:'].includes(origin.protocol) ||
-      origin.host !== req.headers.host || hub.clients.size>=256) return socket.destroy();
+      (!remoteMode && origin.host !== req.headers.host) || hub.clients.size>=256) return socket.destroy();
   if(remoteMode){
     const host=req.headers.host;
-    req.owner=(host==='localhost:'+port||host==='127.0.0.1:'+port)&&
+    req.owner=origin.host===host&&(host==='localhost:'+port||host==='127.0.0.1:'+port)&&
       !req.headers['cf-connecting-ip']&&!req.headers['x-forwarded-for'];
-    if(!req.owner&&(!publicURL||origin.origin!==publicURL))return socket.destroy()
+    const tunnelHost=publicURL&&host===new URL(publicURL).host;
+    req.pages=!!tunnelHost&&origin.origin===new URL(game).origin;
+    if(!req.owner&&!req.pages&&!(tunnelHost&&origin.origin===publicURL))return socket.destroy()
   }
   hub.handleUpgrade(req,socket,head,ws=>hub.emit('connection',ws,req));
 });
@@ -106,7 +112,8 @@ hub.on('connection',(ws,req)=>{
       if(typeof code!=='string'||!/^[A-Z0-9]{5}$/.test(code))return reject('empty');
       let room=rooms.get(code);
       if(remoteMode){
-        if(host&&!req.owner)return reject('invite');
+        if(host&&!req.owner&&!(req.pages&&pairing&&msg.pair===pairing)&&
+           !(req.pages&&msg.resume!==undefined))return reject('invite');
         if(!publicURL)return reject('notready');
         if(!host&&!req.owner&&room&&msg.resume===undefined&&msg.ticket!==room.ticket)return reject('invite')
       }
@@ -123,6 +130,11 @@ hub.on('connection',(ws,req)=>{
         if(!host&&room.size>=8)return reject('full');
         if(!host&&[...room.values()].some(p=>p.host&&!p.socket))return reject('away');
         if(host){room=new Map();if(remoteMode)room.ticket=randomBytes(24).toString('hex');rooms.set(code,room)}
+        if(host&&req.pages){
+          // Exchange the launcher key once for a tab-only capability.
+          // Reopening a room remains possible without reusing the launch link.
+          pairing=randomBytes(32).toString('hex');
+        }
         const id=randomBytes(8).toString('hex');
         const presence={r:host?'h':'c',v:4,nm:typeof msg.nm==='string'?msg.nm.slice(0,14):'Engineer',ci:Number.isInteger(msg.ci)?msg.ci:0};
         seat={id,room,host,code,presence,token:randomBytes(32).toString('hex'),socket:ws};
@@ -132,6 +144,7 @@ hub.on('connection',(ws,req)=>{
       const local=['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
       // Only this socket receives its own recovery token.
       send(ws,{me:seat.id,heartbeat:true,resume:seat.token,lan:local&&!remoteMode?addresses:[],
+        ...(req.pages&&seat.host&&msg.resume===undefined?{pair:pairing}:{}),
         ...(remoteMode&&seat.host?{remote:publicURL,ticket:room.ticket}:{}),people:[...room].map(([key,p])=>[key,p.presence,!p.socket])});
       broadcast(room,{id:seat.id,patch:seat.presence,away:false},seat);
       return;
@@ -183,8 +196,12 @@ server.listen(testing?0:port,testing||remoteMode?'127.0.0.1':'0.0.0.0',()=>{
       if(!m||opened)return;
       opened=true;publicURL=m[0];
       const local='http://localhost:'+port+'/?relay=1';
-      console.log('Host at '+local+' and select Host via relay. Send the full in-game invite to your friend.');
-      if(process.platform==='win32'&&process.argv.includes('--open'))spawn('explorer.exe',[local],{stdio:'ignore'}).on('error',()=>{});
+      const launch=game+'#bridge='+new URL(publicURL).hostname.split('.')[0]+'&pair='+pairing;
+      console.log('Private launcher link for your GitHub Pages saves (never share this link):');
+      console.log(launch);
+      console.log('Host at '+local+' instead for saves on this computer’s local server.');
+      console.log('Select Host via relay. Only send your friend the Copy invite link inside the game.');
+      if(process.platform==='win32'&&process.argv.includes('--open'))spawn('explorer.exe',[launch],{stdio:'ignore'}).on('error',()=>{});
     };
     tunnel.stdout.on('data',watch);tunnel.stderr.on('data',watch);
     tunnel.on('error',()=>{console.error('Install cloudflared from Cloudflare, then restart the launcher.');process.exit(1)});
