@@ -109,10 +109,10 @@ hub.on('connection',(ws,req)=>{
         seat={id,room,host,code,presence,token:randomBytes(32).toString('hex'),socket:ws};
         room.set(id,seat);
       }
-      clearTimeout(timer);
+      clearTimeout(timer);ws.joined=true;
       const local=['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
       // Only this socket receives its own recovery token.
-      send(ws,{me:seat.id,resume:seat.token,lan:local?addresses:[],people:[...room].map(([key,p])=>[key,p.presence,!p.socket])});
+      send(ws,{me:seat.id,heartbeat:true,resume:seat.token,lan:local?addresses:[],people:[...room].map(([key,p])=>[key,p.presence,!p.socket])});
       broadcast(room,{id:seat.id,patch:seat.presence,away:false},seat);
       return;
     }
@@ -147,6 +147,7 @@ setInterval(()=>{
     if(!ws.alive){ws.terminate();continue}
     ws.alive=false;
     ws.ping();
+    if(ws.joined)send(ws,{pulse:true});
   }
 },10000).unref();
 const testing=process.argv.includes('--test-local');

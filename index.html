@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Cold Hollow • Passing Storm</title>
+<title>Cold Hollow • Night Owl</title>
 <meta name="claude:search" content="Cold Hollow is a realistic 3D train simulator and railroad sandbox in the browser. Drive a 4-8-8-4 Big Boy, Berkshire, Mikado or Pacific, or any of fourteen diesels in twelve paint schemes, with detailed cabs, working headlights, boiler, air brakes, couplers and signals, from the cab, chase, trackside or drone camera. Switch to Surveyor to lay spline track and sidings, build switches and bridges, sculpt land, paint ground, draw roads with junctions, gated crossings, bridges and traffic, place, aim, move and copy buildings, fences, lamps, trees, stations, signals and industries, and give AI trains orders.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1194,12 +1194,22 @@ function layBed(strip,pts,capA,capB){
   for(let i=0;i<n;i++){
     const {x,z}=pts[i],oil=.43+.22*Math.sin(x*.48+z*.71)+.17*Math.cos(x*1.14-z*.59);
     const ash=.93+.15*Math.sin(x*.17+z*.09)+.06*Math.cos(x*1.57-z*1.17);
-    for(let e=1;e<BPROF.length-2;e++)for(let t=0;t<2;t++){
+    for(let e=0;e<BPROF.length-1;e++)for(let t=0;t<2;t++){
       const j=3*(start+2*(e*n+i)+t),l=BPROF[e+t][0],d=Math.abs(l);
       const f=ash*(d<.1?1-oil:d<.6?1-oil*.13:Math.abs(d-2.93)<.02?.55:1);
-      strip.c[j]*=f;strip.c[j+1]*=f;strip.c[j+2]*=f;
+      const verge=sstep(1.59,3.48,d);
+      const stain=.84+.17*Math.sin(strip.p[j]*1.72+strip.p[j+2]*.86)+.08*Math.sin(x*.42-z*2.1);
+      const end=e+t,L=BC[Math.max(0,end-1)],R=BC[Math.min(BC.length-1,end)];
+      // Duplicated vertices at adjacent faces need the same tone and texture coordinates.
+      const tint=f*lerp(1,stain,verge);
+      strip.c[j]=(L.r+R.r)*.5*tint;
+      strip.c[j+1]=(L.g+R.g)*.5*tint;
+      strip.c[j+2]=(L.b+R.b)*.5*tint*(1-.08*verge);
       // Continuous world coordinates across the upper shoulder and switchwork.
-      strip.u[j/3*2]=strip.p[j]*.56;strip.u[j/3*2+1]=strip.p[j+2]*.56
+      const drop=d>3.49?Math.max(0,pts[i].y-strip.p[j+1]-.714):0;
+      const dl=Math.sign(l)*(Math.hypot(1.02,drop)-1.02);
+      strip.u[j/3*2]=(strip.p[j]+pts[i].rx*dl)*.56;
+      strip.u[j/3*2+1]=(strip.p[j+2]+pts[i].rz*dl)*.56
     }
   }
   // Close transition faces at abutments with the exact cross section of this run.
@@ -1463,11 +1473,15 @@ void main(){vec3 d=normalize(vD);float y=max(d.y,0.),sd=max(dot(d,uSun),0.);
  vec3 c=mix(uHor,uTop,pow(1.-pow(1.-y,3.2),.9));
  c+=uGlow*(pow(sd,6.)*.22+pow(sd,48.)*.35)*(1.-y*.5);
  c+=uGlow*smoothstep(.99962,.9998,dot(d,uSun))*22.*(1.-uNight);
- if(uNight>.02){vec2 g=vec2(atan(d.z,d.x)*230.,d.y*300.);vec2 id=floor(g);float s=h2(id);vec2 f=fract(g)-.5;float st=step(.988,s)*smoothstep(.34,.0,length(f))*(.4+.6*h2(id+7.))*smoothstep(.02,.25,d.y);c+=st*uNight*vec3(.75,.82,1.)*.9;
+ if(uNight>.02){vec2 g=vec2(atan(d.z,d.x)*230.,d.y*300.);vec2 id=floor(g);float s=h2(id);vec2 f=fract(g)-.5;
+  float lum=h2(id+7.);
+  f+=.37*(vec2(h2(id-3.),h2(id+4.))-.5);
+  float st=step(.989,s)*(1.-smoothstep(.015,.14+.145*lum,length(f)))*(.12+.70*lum*lum)*smoothstep(.03,.34,d.y);
+  c+=st*uNight*uNight*mix(vec3(.63,.75,1.),vec3(1.,.88,.71),h2(id+5.));
   float m=dot(d,uMoon);c+=uNight*(smoothstep(.99955,.9997,m)*vec3(1.6,1.6,1.45)*(.75+.35*vn(d.xz*90.))+pow(max(m,0.),220.)*vec3(.10,.12,.16));}
  if(d.y>.012){vec2 p=d.xz/(d.y+.11)*1.15+uT*vec2(.0016,.0007);float n=fb(p*1.35),n2=fb(p*1.35+uSun.xz*.11);float e=mix(.64,.34,uCov);float a=smoothstep(e,e+.23,n)*smoothstep(.012,.16,d.y);
   float lit=clamp(.62+(n-n2)*3.4,0.,1.);vec3 cc=mix(uCdark,uCloud,lit*(1.-.45*smoothstep(e+.1,e+.5,n)));cc+=uGlow*pow(sd,10.)*.5*(1.-a*.6);c=mix(c,cc,a*.93);}
- if(d.y<0.)c=mix(c,uHor*.72,smoothstep(0.,-.12,d.y));
+ if(d.y<0.)c=mix(c,uHor*.72,smoothstep(0.,.12,-d.y));
  gl_FragColor=vec4(c,1.);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
@@ -1505,9 +1519,9 @@ function setSky(force){
   gray(mix(1,skyU.uTop.value),.95).multiplyScalar(1-.25*R);gray(mix(2,skyU.uHor.value),.9).multiplyScalar(1-.18*R);mix(3,skyU.uGlow.value).multiplyScalar(1-.93*R);gray(mix(4,skyU.uCloud.value),.9).multiplyScalar(1-.42*R);gray(mix(5,skyU.uCdark.value),.9).multiplyScalar(1-.3*R);
   skyU.uSun.value.copy(ENV.sun);skyU.uNight.value=ENV.night*(1-R*.9);skyU.uCov.value=lerp(ENV.cover,1.35,R);
   ENV.light.copy(el>-.03?ENV.sun:skyU.uMoon.value);ENV.light.y=Math.max(.13,ENV.light.y);ENV.light.normalize();
-  mix(6,sunL.color);const low=sstep(0,.07,Math.abs(el+.03));sunL.intensity=num(7)*(1-.86*R)*lerp(.25,1,low);
+  mix(6,sunL.color);const low=sstep(0,.07,Math.abs(el+.03));sunL.intensity=num(7)*(1-.86*R)*lerp(.25,1,low)*(1-.29*ENV.night);
   gray(mix(8,hemi.color),.6);mix(9,hemi.groundColor);hemi.intensity=num(10)*lerp(1,1.12,R)*1.5;
-  renderer.toneMappingExposure=num(11)*1.12;
+  renderer.toneMappingExposure=num(11)*lerp(1.12,1.035,ENV.night);
   scene.fog.color.copy(skyU.uHor.value).lerp(skyU.uTop.value,.12);scene.fog.density=lerp(COARSE?.00058:.00038,.0019,R)*(1+ENV.night*.25);
   terrUni.uWet.value=Forecast.wet;for(const m of LITMAT)m.emissiveIntensity=.05+1.15*ENV.night+.25*R;for(const [m,r] of WET)m.roughness=lerp(r,r*.5,Forecast.wet);
   ENV.envGround.color.set(0x5c5a48).multiplyScalar(lerp(1,.08,ENV.night));
@@ -1992,7 +2006,7 @@ function sizePost(w,h){if(POST.rt){for(const r of [POST.rt,POST.ao,POST.ab,POST.
   const a=w>>1,b=h>>1;POST.ao=new THREE.WebGLRenderTarget(a,b,H);POST.ab=new THREE.WebGLRenderTarget(a,b,H);POST.sh=new THREE.WebGLRenderTarget(Math.max(4,w>>2),Math.max(4,h>>2),H);POST.b=[];for(let i=0;i<5;i++)POST.b.push(new THREE.WebGLRenderTarget(Math.max(4,w>>(i+1)),Math.max(4,h>>(i+1)),H));POST.w=w;POST.h=h}
 function renderFrame(){Exterior.atmosphere();renderer.info.reset();Plume.prepare();smokeShade();const gasOn=Plume.enabled.value;Plume.enabled.value=0;drawMirrors();Plume.enabled.value=gasOn;
   if(Q.level<2){renderer.setRenderTarget(null);renderer.render(scene,camera);return}
-  const s=renderer.getDrawingBufferSize(new THREE.Vector2());if(!POST.rt||POST.w!==s.x||POST.h!==s.y)sizePost(s.x,s.y);
+  const s=renderer.getDrawingBufferSize(POST.drawSize??=new THREE.Vector2());if(!POST.rt||POST.w!==s.x||POST.h!==s.y)sizePost(s.x,s.y);
   renderer.setRenderTarget(POST.rt);renderer.render(scene,camera);const au=renderer.shadowMap.autoUpdate;renderer.shadowMap.autoUpdate=false;
   aoMat.uniforms.tD.value=POST.rt.depthTexture;aoMat.uniforms.uP.value.copy(camera.projectionMatrix);aoMat.uniforms.uI.value.copy(camera.projectionMatrixInverse);aoMat.uniforms.uR.value.set(POST.ao.width,POST.ao.height);fsPass(aoMat,POST.ao);
   aoBlur.uniforms.tA.value=POST.ao.texture;aoBlur.uniforms.uR.value.set(POST.ao.width,POST.ao.height);fsPass(aoBlur,POST.ab);
@@ -2226,11 +2240,30 @@ const Exterior=(()=>{
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.012,.011,.01),sootFX*closeFX*.89);
     roughnessFactor=mix(roughnessFactor,.90-.31*rainFX,clamp((sootFX+.71*dryFX)*closeFX,0.,.93));
     metalnessFactor*=1.-.6*max(sootFX,dryFX)*closeFX;
+    // Irregular oil trails along access doors, tied to the engine's own finish.
+    float sideWX=1.-smoothstep(.36,.86,abs((vec4(normal,0.)*viewMatrix).y));
+    float seamWX=smoothstep(.57,.79,runFX)*sideWX*lowFX*closeFX;
+    float oilWX=seamWX*(.32+.36*chCoat.x)*smoothstep(.24,.55,mFX);
+    diffuseColor.rgb*=1.-oilWX*vec3(.48,.55,.59);
+    roughnessFactor=mix(roughnessFactor,.27,oilWX);
     if(rainFX>.01){
       float ledgeWX=abs((vec4(normal,0.)*viewMatrix).y);
       float filmWX=rainFX*closeFX*clamp(.35+.57*ledgeWX+.27*runFX-.21*sootFX,.1,.97);
       roughnessFactor=mix(roughnessFactor,.105+.073*fineFX,filmWX);
       diffuseColor.rgb*=1.-filmWX*.14;
+      // A bead leads a thin reflective trail. Wet panels keep their gloss
+      // while the moving water stops when precipitation ends.
+      if(chQuality>.5 && chWeather.x>.04 && length(vViewPosition)<25.){
+        float laneWX=(pFX.x+pFX.z*.86)*10.+chCoat.z*73.;
+        float seedWX=fract(sin(floor(laneWX)*15.343)*247.41);
+        float downWX=fract(pFX.y*.75+chTime*(.21+.38*seedWX)+seedWX*7.);
+        float widthWX=abs(fract(laneWX)-.27-.41*seedWX-.035*sin(pFX.y*12.+seedWX));
+        float headWX=1.-smoothstep(.025,.105,abs(downWX-.118));
+        float waterWX=(1.-smoothstep(.012,.06+.05*headWX,widthWX))*smoothstep(.05,.11,downWX)*(1.-smoothstep(.16,.64,downWX));
+        waterWX*=sideWX*chWeather.x*smoothstep(.28,.61,seedWX)*(1.-smoothstep(5.,25.,length(vViewPosition)));
+        roughnessFactor=mix(roughnessFactor,.092,waterWX);
+        diffuseColor.rgb*=1.-.18*waterWX;
+      }
     }
   }
  `;
@@ -2278,7 +2311,7 @@ const Exterior=(()=>{
    const f=v.finish;
    if(f.owned.has(src))return f.owned.get(src);
    const m=src.clone();f.owned.set(src,m);
-   m.customProgramCacheKey=()=>src.customProgramCacheKey()+'-locomotive-3';
+   m.customProgramCacheKey=()=>src.customProgramCacheKey()+'-locomotive-4';
    m.onBeforeCompile=(sh,r)=>{
      src.onBeforeCompile.call(src,sh,r);
      Object.assign(sh.uniforms,{chCoat:f.coat,chOutlets:f.outlets});
@@ -2585,8 +2618,18 @@ function rideStep(v,dt){
     return speed*rough+sgn*.0065*accel
   };
   const front=excite(locAt(v.loc,half*v.o,_fa),1),rear=excite(locAt(v.loc,-half*v.o,_fb),-1);
+  // Signed lateral acceleration in the locomotive frame. The sprung body
+  // leans out of curves while wheels, bogies and collision geometry stay put.
+  const curvature=(_fb.tx*_fa.tz-_fb.tz*_fa.tx)*v.o/(2*half);
+  const lean=clamp(vel*vel*curvature*.005,-.014,.014);
+  const rpm=v.di.rpm||0;
+  state.phase=((state.phase??v.id*.73)+TAU*rpm*h/120)%TAU;
+  state.shake=sstep(65,240,rpm)*(1-.6*sstep(330,820,rpm))*(.00051+.00027*sat(Math.abs(v.di.amps||0)/1100))*Math.sin(state.phase);
+  state.roll??=0;state.spin??=0;
   const n=Math.ceil(h*120),step=h/n;
   for(let i=0;i<n;i++){
+    state.spin+=step*(88*(lean-state.roll)-12*state.spin);
+    state.roll=clamp(state.roll+state.spin*step,-.016,.016);
     state.vf+=step*(166*(front-state.front)-14*state.vf);
     state.vr+=step*(166*(rear-state.rear)-14*state.vr);
     state.front=clamp(state.front+step*state.vf,-.024,.024);
@@ -2640,7 +2683,13 @@ const Shop=(()=>{
     const q=v.ride;
     if(!q||v.wr||v.tip||v.hloc||v._gp||v===SIM.player&&CAM.mode===1)return;
     a.makeRotationZ(Math.atan2(q.front-q.rear,2*v.def.gx));
-    a.elements[13]=(q.front+q.rear)*.5;v.g.matrix.multiply(a)
+    a.elements[13]=(q.front+q.rear)*.5;v.g.matrix.multiply(a);
+    const roll=(q.roll||0)+(q.shake||0);
+    if(roll){
+      a.makeRotationX(roll);
+      a.elements[14]=-1.17*Math.sin(roll);
+      v.g.matrix.multiply(a);
+    }
   }
   function axle(t,ax,travel,pressure){
     pushI('journal',t);
@@ -4608,15 +4657,68 @@ LAMPS.disc=(()=>{const g=new THREE.PlaneGeometry(1,1);g.rotateX(-PI/2);const m=n
 function lampDiscs(){const D=LAMPS.disc,M=new THREE.Matrix4(),q=new THREE.Quaternion(),U=new V3(0,1,0),N=new V3(),S=new V3(),P=new V3();let i=0;for(const p of LAMPS.pts){const y=hAt(p.x,p.z),h=p.y-y;if(p.platform||i>=400||h<1||h>10)continue;const r=clamp(h*4.2,9,22),e=r*.3;N.set(hAt(p.x-e,p.z)-hAt(p.x+e,p.z),2*e,hAt(p.x,p.z-e)-hAt(p.x,p.z+e)).normalize();q.setFromUnitVectors(U,N);M.compose(P.set(p.x,y+.12,p.z),q,S.set(r,1,r));D.setMatrixAt(i++,M)}D.count=i;D.instanceMatrix.needsUpdate=true}
 function lampPost(k,g,x,z,h,arm=0){if(arguments[6])k.metal.cyl(x,-arguments[6]/2,z,.08,.08,arguments[6],'y','#2b3032',10);k.metal.cyl(x,h/2,z,.05,.08,h,'y','#2b3032',10);k.metal.cyl(x,.15,z,.13,.16,.3,'y','#2b3032',10);if(arm)k.metal.bar([x,h-.1,z],[x,h+.05,z+arm],.03,'#2b3032');k.metal.cyl(x,h+.02,z+arm,.1,.3,.16,'y','#23282a',14);const m=new THREE.Mesh(BULB,LAMPS.mat);m.position.set(x,h-.08,z+arm);g.add(m);const f=new THREE.Sprite(LAMPS.flare);f.scale.set(1.84,1.84,1);f.position.set(x,h-.12,z+arm);f.renderOrder=7;f.name='lampF';g.add(f)}
 const BULB=new THREE.SphereGeometry(.11,10,8);BULB.userData.shared=true;
+// One station attendant near the camera. Reuse the figure across
+// stations and keep it out of the rolling stock, crew and save lists.
+const platformWatch=(()=>{
+  let attendant=null,next=0,owner=null,turn=0;
+  const foot=new V3(),point=new V3();
+  return (force=false)=>{
+    if(!force&&SIM.time>=next-.25&&SIM.time<next)return;
+    next=SIM.time+.09;
+    let station=null,dist=COARSE?33:62;
+    if(SIM.mode==='driver'&&!HOUSE.on)for(const b of BIG?oNear(camera.position.x,camera.position.z,110):OBJ.list){
+      if(b.kind!=='station'||!b.g?.visible||!b.g.parent||b.dark)continue;
+      point.set(-12,.39,3.61).applyMatrix4(b.g.matrixWorld);
+      const d=point.distanceTo(camera.position);
+      if(d<dist){station=b;dist=d;foot.copy(point)}
+    }
+    if(!station||dist<1.05){
+      if(attendant)attendant.visible=false;
+      owner=null;return;
+    }
+    if(!attendant){attendant=dressMan(2,1);attendant.name='Platform attendant'}
+    let closest=43,aim=0;
+    for(const v of VEH){
+      if(!isLoco(v)||v.px==null||!v.g?.visible)continue;
+      const d=hyp(v.px-foot.x,v.pz-foot.z);
+      if(d<closest){
+        closest=d;
+        aim=clamp(angNorm(Math.atan2(foot.z-v.pz,v.px-foot.x)-station.ry-PI/2),-1.14,1.14)
+      }
+    }
+    turn=station===owner?approach(turn,aim,.17):aim;
+    owner=station;attendant.position.copy(foot);attendant.visible=true;
+    attendant.rotation.y=station.ry+PI/2+turn;
+    poseMan(attendant,0,0,ENV.night>.47?2:closest<29?1:0,SIM.time);
+    attendant.updateMatrixWorld(true);
+  }
+})();
+// Keep the four nearest fixtures and the next one for the transition.
+ // Equal distances retain placement order. Reuse storage in the render loop.
+const nearestFixtures=Array.from({length:5},()=>[null,Infinity]);
+function pickFixtures(points,c){
+  const a=nearestFixtures;
+  for(let i=0;i<5;i++){a[i][0]=null;a[i][1]=Infinity}
+  for(let j=0;j<points.length;j++){
+    const p=points[j],d=p.distanceToSquared(c);
+    if(d>=a[4][1])continue;
+    let i=4;
+    while(i>0&&a[i-1][1]>d){
+      a[i][0]=a[i-1][0];a[i][1]=a[i-1][1];i--
+    }
+    a[i][0]=p;a[i][1]=d
+  }
+  return a
+}
 function tickLamps(){Depot.update();Ironworks.light(0);const n=LAMPS.night;LAMPS.mat.color.setRGB(.12+n*2.6,.11+n*1.75,.09+n*.9);LAMPS.flare.opacity=n*.39;LAMPS.disc.material.opacity=n*(LAMPS.pool.length?.34:.5);LAMPS.disc.visible=n>.05&&LAMPS.disc.count>0;
-  if(!LAMPS.pool.length)return;if(n<.05){for(const l of LAMPS.pool)l.intensity=0;return}const c=camera.position,a=LAMPS.pts.map(p=>[p,p.distanceToSquared(c)]).sort((p,q)=>p[1]-q[1]);LAMPS.pool.forEach((l,i)=>{
-    if(!a[i]||a[i][1]>=4e4){l.intensity=0;return}
+  if(!LAMPS.pool.length)return;if(n<.05){for(const l of LAMPS.pool)l.intensity=0;return}const c=camera.position,a=pickFixtures(LAMPS.pts,c);LAMPS.pool.forEach((l,i)=>{
+    if(!a[i][0]||a[i][1]>=4e4){l.intensity=0;return}
     const p=a[i][0];
     l.position.copy(p);
     l.distance=p.platform?15:34;
     l.decay=p.platform?1.65:1.5;
     // The closest lamps share the job with the baked pools under the canopy.
-    const fade=p.platform&&a[4]?sstep(0,25,a[4][1]-a[i][1]):1;
+    const fade=p.platform&&a[4][0]?sstep(0,25,a[4][1]-a[i][1]):1;
     l.intensity=n*(p.platform?12:34)*fade;
   });
   stationShades(LAMPS.pool);
@@ -4767,7 +4869,20 @@ function showAspect(b){if(!b.lens)return;b.lens.forEach((m,i)=>m.material=i==b.a
 
 /* ---------- level crossings ---------- */
 const RoadL=9; // the gates and the pavement between them; the road beyond belongs to the road network
-function buildCrossing(b,g){const k=new Kit();for(const [z,w] of [[0,1.2],[-1.35,.95],[1.35,.95]])k.matte.box(0,-.1,z,8.2,.2,w,'#4b4744');
+function buildCrossing(b,g){
+  // Five removable crossing panels. Leave the rail head and inside flangeway clear.
+  const k=new Kit();
+  for(let i=-2;i<=2;i++){
+    const x=i*1.64;
+    for(const [z,w] of [[0,1.26],[-1.32,.98],[1.32,.98]]){
+      k.matte.box(x,-.085,z,1.625,.16,w,i%2?'#494745':'#514e4a');
+      for(const side of [-1,1]){
+        k.matte.box(x+side*.786,-.011,z,.042,.018,w-.034,'#343330');
+        for(const end of [-1,1])k.matte.cyl(x+side*.689,-.004,z+end*(w*.5-.115),.031,.031,.008,'y','#918779',7);
+      }
+    }
+  }
+  k.into(g);
   b.nb=[];const c=Math.cos(b.ry),s=Math.sin(b.ry),side=[0,0];for(const o of (BIG?oNear(b.x,b.z,64):OBJ.list))if(o!==b&&o.kind=='crossing'){const dx=o.x-b.x,dz=o.z-b.z,lx=dx*c-dz*s,lz=dx*s+dz*c;if(Math.abs(lx)<4&&Math.abs(lz)<40&&Math.abs(lz)>3){b.nb.push(o);if(lz>0)side[1]=1;else side[0]=1}}
   b.gates=[];b.fls=[];
   for(const sg of [-1,1]){if(side[sg>0?1:0])continue;const G=new THREE.Group();G.position.set(sg*4.3,-.1,sg*4.9);G.rotation.y=sg>0?0:PI;const q=new Kit();q.stone.box(0,-.5,0,.9,1.1,.9,CONC);q.metal.cyl(0,2,0,.07,.08,4,'y','#c3c5c0',12);q.metal.box(0,1.05,.0,.42,.6,.5,'#c3c5c0');
@@ -4971,7 +5086,7 @@ function signKit(k,x,y,z,ry,kind){const g=new THREE.Group(),q=new Kit();q.metal.
   else{q.paint.geo(new THREE.CylinderGeometry(.42,.42,.02,24),'#e8b512',0,2.35,.045,PI/2,0,0);const d=decal('X',.5,.5,{col:'#15181a',px:128,clean:true});d.position.set(0,2.35,.062);g.add(d)}q.into(g);g.traverse(m=>{if(m.geometry)m.geometry.userData.shared=true;if(m.isMesh)m.castShadow=true});return g}
 const SIGNP={};function putSign(G,x,z,y,h,kind){const p=SIGNP[kind]||(SIGNP[kind]=signKit(null,0,0,0,0,kind)),g=p.clone();g.position.set(x,Math.max(hAt(x,z),y-1.2),z);g.rotation.y=Math.atan2(-Math.cos(h),-Math.sin(h));G.add(g)}
 function buildRoads(){RD.group.userData.piers=[];while(RD.group.children.length)disposeTree(RD.group.children[0]);const cells=new Map(),cell=(x,z)=>{const k=Math.floor(x/260)+'_'+Math.floor(z/260);let c=cells.get(k);if(!c)cells.set(k,c={s:[new Strip(),Object.assign(new Strip(),{lat:true})],f:new Flat(),b:new Strip()});return c},kit=new Kit(),G=RD.group;
-  for(const s of RD.segs.values()){const A=rnode(s.a),B=rnode(s.b),mid=at(s,s.len/2,{}),c=cell(mid.x,mid.z),pts=pathPts(s,0,s.len,0,3),x=A.xid!=null||B.xid!=null;for(const q of pts)if(x){const d=Math.min(A.xid!=null?q.s:99,B.xid!=null?s.len-q.s:99);if(d<2.6)q.y-=.045}
+  for(const s of RD.segs.values()){const A=rnode(s.a),B=rnode(s.b),mid=at(s,s.len/2,{}),c=cell(mid.x,mid.z),x=A.xid!=null||B.xid!=null,pts=pathPts(s,0,s.len,0,x?.78:3);for(const q of pts)if(x){const d=Math.min(A.xid!=null?q.s:99,B.xid!=null?s.len-q.s:99);if(d<3.9)q.y-=.082*(1-sstep(1.38,3.9,d))}
     layPavement(c.s[s.ty],pts,s.ty);
     if(s.ty==0){ // centre and edge lines, kept clear of junctions and rails
       const jA=A.e.length>2?11:A.e.length==1?7:A.xid!=null?4.4:0,jB=B.e.length>2?11:B.e.length==1?7:B.xid!=null?4.4:0,nearX=[A,B].some(n=>n.xid!=null||n.e.some(e=>rOther(e,n).xid!=null)),line=(l,w,s0,s1,col,h)=>{if(s1-s0<.3)return;const n=Math.max(1,Math.ceil((s1-s0)/3)),R=[];for(let i=0;i<=n;i++){const p=at(s,lerp(s0,s1,i/n),{}),q=hyp(p.tx,p.tz)||1,rx=-p.tz/q,rz=p.tx/q;R.push([[p.x+rx*(l-w),p.y+h,p.z+rz*(l-w)],[p.x+rx*(l+w),p.y+h,p.z+rz*(l+w)]])}for(let i=1;i<=n;i++)c.f.quad(R[i-1][0],R[i-1][1],R[i][1],R[i][0],col)};
@@ -7783,8 +7898,22 @@ function crewSocket(code,role){
     url.protocol=location.protocol==='https:'?'wss:':'ws:';
     const peers=new Map();
     let ws,me='',token,reason='',connecting=true,deadline=0,delay=350,timer,retry,closed=false;
+    let heard=0,watchdog;
+    const pending=[];
+    function listen(s){
+      if(s!==ws||closed||connecting)return;
+      // Allow two missed ten-second pulses. A sleeping tab checks once
+      // more after it wakes so queued messages can drain before reconnect.
+      if(Date.now()-heard>22000&&!document.hidden){
+        watchdog=setTimeout(()=>{
+          if(s===ws&&!closed&&Date.now()-heard>22000)broken(s);
+          else if(s===ws)listen(s)
+        },1100);
+      }else watchdog=setTimeout(()=>listen(s),3000)
+    }
     const link={
       online:true,lan:[],peers:()=>[...peers.values()],
+      drainRails:()=>pending.splice(0),
       ok:()=>!connecting&&!closed,dead:()=>closed,why:()=>reason,
       remaining:()=>connecting&&deadline?Math.max(0,Math.ceil((deadline-Date.now())/1000)):0,
       hostAway:()=>role==='c'&&[...peers.values()].some(p=>p.d.r==='h'&&p.away),
@@ -7796,7 +7925,7 @@ function crewSocket(code,role){
     };
     function stop(why,leave=false){
       if(closed)return;
-      closed=true;reason=why;clearTimeout(timer);clearTimeout(retry);
+      closed=true;reason=why;clearTimeout(timer);clearTimeout(retry);clearTimeout(watchdog);
       if(!me)reject(Object.assign(new Error(why),{crew:why}));
       if(leave&&ws?.readyState===1)ws.send(JSON.stringify({leave:true}));
       if(ws&&ws.readyState<2)ws.close();
@@ -7804,7 +7933,7 @@ function crewSocket(code,role){
     }
     function broken(s){
       if(closed||ws!==s)return;
-      clearTimeout(timer);ws=null;
+      clearTimeout(timer);clearTimeout(watchdog);ws=null;
       if(s&&s.readyState<2)s.close();
       if(!me)return stop('none');
       if(!deadline)deadline=Date.now()+30000;
@@ -7825,6 +7954,8 @@ function crewSocket(code,role){
       s.onmessage=e=>{
         if(s!==ws||closed)return;
         const msg=JSON.parse(e.data);
+        heard=Date.now();
+        if(msg.pulse===true)return;
         if(msg.error)return stop(msg.error);
         if(msg.me){
           clearTimeout(timer);
@@ -7833,6 +7964,7 @@ function crewSocket(code,role){
           me=msg.me;token=msg.resume;peers.clear();link.lan=msg.lan;
           for(const [id,d,away] of msg.people)peers.set(id,{id,d,away,me:id===me});
           connecting=false;deadline=0;delay=350;
+          if(msg.heartbeat)listen(s);
           if(!back)resolve(link);
           else if(NET.ln===link){
             // Invalidate the delta cache, including cleared fields from the old socket.
@@ -7847,6 +7979,13 @@ function crewSocket(code,role){
           const id=msg.id,p=peers.get(id)||{id,d:{},me:false};
           if(msg.away!=null)p.away=msg.away;
           for(const [k,v] of Object.entries(msg.patch||{})){if(v===null)delete p.d[k];else p.d[k]=v}
+          // Preserve intermediate edits while a guest is still drawing
+          // the preceding frame. A missing revision still triggers a full sync.
+          const w=msg.patch?.W;
+          if(role==='c'&&p.d.r==='h'&&Array.isArray(w)&&w[6]&&pending.at(-1)?.[3]!==w[3]){
+            if(pending.length===4)pending.shift();
+            pending.push(w)
+          }
           peers.set(id,p)
         }
         netHear()
@@ -7879,12 +8018,13 @@ function markRailEdit(){
   NET.anchor=meta.scene===NET.sceneKey?{roads:RD.segs.size,objects:OBJ.list.length}:null
 }
 function finishRailEdit(){
+  if(NET.ln?.online)NET.t=Math.min(NET.t,performance.now()+60);
   const a=NET.anchor;
   if(!a||a.roads!==RD.segs.size||a.objects!==OBJ.list.length){NET.anchor=null;return}
   const meta={};netSig({n:[],s:[]},meta);a.scene=meta.scene
 }
 function dispatchLayout(now){
-  if(NET.sig&&(!NET.dirty||ST||HOLD||now-NET.dirty<(NET.ln.online?160:900)||!NET.ln.online&&SIM.mode!=='driver'))return;
+  if(NET.sig&&(!NET.dirty||ST||HOLD||now-NET.dirty<(NET.ln.online?55:900)||!NET.ln.online&&SIM.mode!=='driver'))return;
   NET.dirty=0;
   const track=trackJSON(),meta={},sig=netSig(track,meta);
   const anchor=NET.anchor;NET.anchor=null;
@@ -8058,7 +8198,13 @@ function guestTrains(dt){if(crewWaiting())return;computeCover();SIM.time+=dt;DRL
     for(const c of C){c.m=massOf(c);t.mass+=c.m;c.u=u;if(dx){move(c.loc,dx);c.dist+=Math.abs(dx);c.ang+=dx*c.o}if(isLoco(c)){if(dx)c.slipAng+=c.slip?dx*c.o+dt*2:dx*c.o;c.def.kind=='steam'?simSteam(c,dt,true):simDiesel(c,dt,true)}else if(!c.dial)c.cylShow=c.brk.cyl}}}
 function guestDials(D){if(!Array.isArray(D))return;for(const a of D){if(!Array.isArray(a))continue;const v=netVeh(a[0]);if(!v||!v.c)continue;const x=i=>num(a[i],0,1e6);v.brk.bp=x(1);v.brk.cyl=x(2);v.cylShow=x(3);v.brk.aux=x(4);if(v.st){v.st.P=x(5);v.st.w=x(6);v.st.T=x(7);v.st.bed=x(8);v.st.plug=!!a[9];const td=tenderOf(v);if(td&&a[11]!=null){td.td.water=x(10);td.td.coal=x(11)}}else{v.di.amps=x(5);v.di.temp=x(6);v.di.fuel=x(7);v.di.trip=x(8)}}}
 function guestHear(){const h=netHostPeer(),now=performance.now();if(!h){if(NET.seen&&now-NET.seen>7000)netEnd('The host closed the room. You can keep running this copy: keep it under My saves');return}const d=h.d;
-  try{if(Array.isArray(d.W)&&d.W[3]){applyRails(d.W);if(d.W[3]===NET.sig)NET.wsig='';if(!!d.W[4]!==!!NET.bld){NET.bld=!!d.W[4];if(NET.bld)toast('The host is building. Finished track edits will appear here.',4500)}if(d.W[3]!==NET.sig&&d.W[3]!==NET.wsig){NET.wsig=d.W[3];NET.C=new Map();NET.Cn=0;if(!NET.first)toast('The host changed the railroad. Fetching it',4000)}if(!NET.wsig){ENV.run=!!d.W[1];Forecast.restore(d.W[7],d.W[2],true);if(Math.abs(angNorm((num(d.W[0],0,24)-ENV.time)/24*TAU))>.002){ENV.time=num(d.W[0],0,24);ENV.touched=true}}}
+  try{if(Array.isArray(d.W)&&d.W[3]){
+      const pending=NET.ln.drainRails?.()||[];
+      if(NET.sig!==d.W[3])for(const w of pending){
+        if(w[3]===d.W[3])break;
+        if(w[6]?.[0]===NET.sig)applyRails(w)
+      }
+      applyRails(d.W);if(d.W[3]===NET.sig)NET.wsig='';if(!!d.W[4]!==!!NET.bld){NET.bld=!!d.W[4];if(NET.bld)toast('The host is building. Finished track edits will appear here.',4500)}if(d.W[3]!==NET.sig&&d.W[3]!==NET.wsig){NET.wsig=d.W[3];NET.C=new Map();NET.Cn=0;if(!NET.first)toast('The host changed the railroad. Fetching it',4000)}if(!NET.wsig){ENV.run=!!d.W[1];Forecast.restore(d.W[7],d.W[2],true);if(Math.abs(angNorm((num(d.W[0],0,24)-ENV.time)/24*TAU))>.002){ENV.time=num(d.W[0],0,24);ENV.touched=true}}}
     if(NET.first&&d.E){
       const seat=d.R?.[NET.me];
       if(!seat)return;
@@ -11180,7 +11326,7 @@ function roadBridge(s,d0,d1,c,kit,group){const W=RSW[s.ty]+(s.ty==3?2.1:.45),pp=
 
 const kerbTrim=(s,end,side)=>{const n=rnode(end?s.b:s.a);if(n.xid!=null)return 5.2;if(n.e.length<2)return 0;if(n.e.length==2){const o=n.e[0]===s?n.e[1]:n.e[0];return o.ty==3?0:2}const leg=end?(side>0?'L':'R'):(side>0?'R':'L'),t=rCorners(n).t.get(s.id+leg);return t??0};
 function buildRoadCell(C){const G=C.g=new THREE.Group(),kit=new Kit(),c={s:[new Strip(),Object.assign(new Strip(),{lat:true})],w:new Along(),f:new Flat(),b:new Strip(),m:new Strip()};
-  for(const s of C.segs){const A=rnode(s.a),B=rnode(s.b);if(!A||!B||!s.tab)continue;const ty=s.ty,pts=pathPts(s,0,s.len,0,3),x=A.xid!=null||B.xid!=null;if(x)for(const q of pts){const d=Math.min(A.xid!=null?q.s:99,B.xid!=null?s.len-q.s:99);if(d<2.6)q.y-=.045}
+  for(const s of C.segs){const A=rnode(s.a),B=rnode(s.b);if(!A||!B||!s.tab)continue;const ty=s.ty,x=A.xid!=null||B.xid!=null,pts=pathPts(s,0,s.len,0,x?.78:3);if(x)for(const q of pts){const d=Math.min(A.xid!=null?q.s:99,B.xid!=null?s.len-q.s:99);if(d<3.9)q.y-=.082*(1-sstep(1.38,3.9,d))}
     const mA=rMerge(A),mB=rMerge(B);if(ty==4){for(const q of pts){const d=Math.min(mA?q.s:999,mB?s.len-q.s:999);if(d<100)q.y-=.05*(1-sstep(72,100,d))}}
     layPavement(ty==1?c.s[1]:c.s[0],pts,ty);
     const jn=n=>n.e.length>2&&!rMerge(n)?11:n.e.length==1?7:n.xid!=null?4.4:0,jA=jn(A),jB=jn(B),a=jA,b=s.len-jB,F=c.f;
@@ -15367,7 +15513,12 @@ return{PIX,TREE,GROUND,HILLS,SKYX,TOWN}})();
 function resize(){const w=innerWidth,h=innerHeight;
   const budget=lightBoot?920000:Q.scale>1?8400000:Q.level===2?4200000:Q.level===1?3000000:2000000;
   const ratio=Math.min(devicePixelRatio||1,COARSE?(Q.level==2?1.75:2):Q.level==0?1.35:Q.level==1?1.5:1.75)*Q.scale;
-  renderer.setPixelRatio(Math.min(ratio,Math.sqrt(budget/Math.max(1,w*h))));renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();partU.uH.value=renderer.domElement.height*.5;dialKey='';const d=$('desk').offsetHeight;$('stick').style.bottom=(d+22)+'px'}
+  // A high-DPI display can hit the pixel budget long before the first
+  // automatic resolution step. Scale that ceiling as well as the device ratio.
+  const limit=Math.sqrt(budget/Math.max(1,w*h))*Math.min(1,Q.scale);
+  const pixelRatio=Math.min(ratio,limit);
+  if(renderer.getPixelRatio?.()!==pixelRatio)renderer.setPixelRatio(pixelRatio);
+  renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();partU.uH.value=renderer.domElement.height*.5;dialKey='';const d=$('desk').offsetHeight;$('stick').style.bottom=(d+22)+'px'}
 function setQuality(l,s){
   if(l>1&&!renderer.extensions.has('EXT_color_buffer_float')){l=1;s=1;toast('This graphics device supports Fast and Balanced quality.')}
   if(l<2&&POST.rt){for(const rt of [POST.rt,POST.ao,POST.ab,POST.sh,...POST.b])rt.dispose();POST.rt=null}
@@ -15384,7 +15535,7 @@ function tick(dt){ // simulation and view for one frame
   poseVehicles();tickObjects(dt);Loadout.tick(dt);Ironworks.light(dt);tickCars(dt);tickTool(dt);if(FLORA.dirty&&!ST)buildFlora();if(LINE.dirty&&!ST){LINE.dirty=false;buildLineside()}if(T.gpuDirty&&!ST)syncGrass();
   for(const v of VEH){if(isLoco(v))locoFx(v,dt,hyp(v.px-camera.position.x,v.pz-camera.position.z));else if(v.td)tenderFx(v);
     const t=v.tr.cars,i=t.indexOf(v),f=v.o>0?t[i-1]:t[i+1],r=v.o>0?t[i+1]:t[i-1];if(v._f!==!!f){v._f=!!f;v.parts.hoseF1.visible=!!f;v.parts.hoseF0.visible=!f}if(v._r!==!!r){v._r=!!r;v.parts.hoseR1.visible=!!r;v.parts.hoseR0.visible=!r}if(v.td)syncLoad(v)}
-  tickBodies(dt);tickCam(dt);SB.tick(dt);drawCars(dt);tickSel();tickCab(dt);playerLights(dt);windU.value+=dt*(1+ENV.rain+.65*Forecast.wind);grassU.uC.value.copy(camera.position);tickLamps();tickCabs(dt);tickEnv(dt,CAM.focus||camera.position);tickParts(dt);camera.updateMatrixWorld();SND.tick(dt);if(hMesh)poseHandles()}
+  tickBodies(dt);tickCam(dt);SB.tick(dt);drawCars(dt);tickSel();tickCab(dt);playerLights(dt);windU.value+=dt*(1+ENV.rain+.65*Forecast.wind);grassU.uC.value.copy(camera.position);tickCabs(dt);tickEnv(dt,CAM.focus||camera.position);tickLamps();platformWatch();tickParts(dt);camera.updateMatrixWorld();SND.tick(dt);if(hMesh)poseHandles()}
 let frame=0;
 function draw(){if(PEOPLE.drv)PEOPLE.drv.step();if(PK.q.length)pictureTick();const p=camera.position;
   if(!frame||!AstraLook.enabled()){if(frame%6===0){lodTrack(p);lodFlora(p);lodTrains(p);lodTerrain(p)}}
@@ -15655,6 +15806,8 @@ const AstraLook=(()=>{
           vec3 col=mix(uCdark*.80,uCloud,sunlit);
           col+=uGlow*silver*(1.-smoothstep(.01,.27,den))*(1.-rain);
           float alpha=1.-exp(-den*14./(float(countCH)*max(.38,d.y)));
+          float greyCH=dot(col,vec3(.2126,.7152,.0722));
+          col=mix(col,greyCH*vec3(.62,.78,1.04),chWeather.z*.65);
           scattered+=trans*alpha*col;
           trans*=1.-alpha;
         }
@@ -15759,10 +15912,17 @@ const AstraLook=(()=>{
       // stack of fixed-height samples repeats cloud edges like venetian blinds.
       float stride=log(1.+.048/height)/float(steps);
       float start=log(height/horizon)/stride;
-      float phase=ceil(start)-start;
+      // A smooth jitter
+      // fixed in sky space breaks up horizontal contours without frame noise.
+      float offsetCH=.31*(high-.48);
+      float phase=fract(-start+offsetCH);
       float dist=(height/horizon)*exp(phase*stride);
       float growth=exp(stride);
-      vec3 toward=mix(uSun,uMoon,uNight);
+      // Separate astronomical night from rain, which dims the moon and stars.
+      float darkSkyCH=chWeather.z;
+      vec3 toward=mix(uSun,uMoon,darkSkyCH);
+      float lunarCH=pow(max(0.,dot(d,uMoon)),18.)*uNight;
+      float mistCH=smoothstep(.012,.22,chFront.x)*(1.-smoothstep(.01,.185,y));
       for(int i=0;i<15;i++){
         if(i>=steps||T<.015)break;
         float h=clamp((dist*horizon-height)/.048,0.,1.);
@@ -15780,6 +15940,9 @@ const AstraLook=(()=>{
         vec3 lit=mix(under,uCloud*1.32,clamp(.21*h+light,.0,1.));
         lit+=uGlow*(silver+.15)*light*(1.-rain);
         lit*=mix(vec3(1.),vec3(1.19,.875,.74),gold*light);
+        float greyCH=dot(lit,vec3(.2126,.7152,.0722));
+        lit=mix(lit,greyCH*vec3(.62,.78,1.04),.65*darkSkyCH);
+        lit+=lunarCH*light*vec3(.034,.045,.066);
         lit*=1.-.18*rain;
         lit*=mix(vec3(1.),vec3(.53,.62,.76),frontWX*(1.-.50*h));
         float alpha=1.-exp(-den*min(path,.026)*346.);
@@ -15787,6 +15950,7 @@ const AstraLook=(()=>{
         T*=1.-alpha;
       }
       c=mix(c,scattered+c*T,rim);
+      c=mix(c,uHor,.61*mistCH);
       if(chFront.y>.02&&y<.38){
         // Distant slanted rain curtains below the cloud deck.
         vec2 qWX=d.xz*(1.46-y*.38)+base*1.7+vec2(y*.19,0.);
@@ -16650,6 +16814,24 @@ const Loadout=(()=>{
      gear.set(best.g,r);
    }
    r.until=clock+.28;activity.add(r);
+   if(best.kind==='quarry')r.hopper=v;
+ }
+ // The Empire loading zone extends beyond the bins. Emit only where a real
+ // hopper overlaps the selected chute, even if another train is being loaded.
+ const localCar=new V3(),grit=[.26,.215,.153];
+ function gravel(r,dt){
+   const car=r.hopper,b=r.site;
+   if(!car||!car.g?.parent||car.load>=1||!b.g||Math.abs(car.u)>2.5||
+      hyp(camera.position.x-b.x,camera.position.z-b.z)>78)return;
+   b.g.worldToLocal(localCar.set(car.px,car.py,car.pz));
+   const x=clamp(Math.round(localCar.x/6),-1,1)*6;
+   if(Math.abs(localCar.x-x)>5.5||Math.abs(localCar.z)>.65||Math.abs(localCar.y)>.6)return;
+   r.grit=Math.min(5,(r.grit||0)+dt*r.open*(COARSE?23:57));
+   while(r.grit>=1){
+     r.grit--;
+     const p=wp(b,x+(Math.random()-.5)*.63,5.44,(Math.random()-.5)*.52);
+     puff(p.x,p.y,p.z,.04,-4.7,0,.19+Math.random()*.12,.42,grit,.91,.1,.04,-3);
+   }
  }
  function tick(dt){
    clock+=dt;
@@ -16663,7 +16845,8 @@ const Loadout=(()=>{
      r.wheel.rotation.x=(r.wheel.rotation.x+dt*3.8*r.open)%TAU;
      r.wheel.updateMatrixWorld(true);
      r.beacon.material=running&&clock%0.84<.48?lamp('#ff8e17',3.2):lamp('#692d09',.54);
-     if(!running&&!r.open)activity.delete(r);
+     if(running&&r.hopper)gravel(r,dt);
+     if(!running&&!r.open){activity.delete(r);r.hopper=null;r.grit=0}
    }
  }
  return {coal,stone,load,tick};
@@ -17171,13 +17354,25 @@ function openRailPhotos(){
     demo=null;heavy=index!==smokeStart+1;
     if(unit)demo={...unit,demoUnit:unit,c:{...unit.c,horn:0,cocks:false,bell:false},st:unit.st?{...unit.st}:null,di:unit.di?{...unit.di}:null,bl:[],chN:null,chF:null,lr:1,fxT:0}
   }
+  // A separate, unsaved photo session keeps the display train out of live routes.
+  const nightStart=views.length;
+  if(station&&QS.has('nightshift')){
+    const n=nearTrack(station.x,station.z+38.56,2);
+    const shotTrain=n&&spawn(['gp9'],{seg:n.seg,s:n.s,d:n.p.tz>0?1:-1},{name:'Night Owl'});
+    if(shotTrain){
+      const gp=shotTrain.cars[0];setLivery(gp,11);
+      views.push(['GP9 · Across the tracks',22,0,44,depotView([41.6,2.36,-3.14],[34.2,2.23,0])],
+        ['GP9 · Platform side',22,0,53,depotView([27.4,4.65,12],[30,2.05,0])],
+        ['GP9 · Steel in the rain',16.65,.83,39,depotView([37.9,2.02,-3.32],[33.3,2.63,-1])]);
+    }
+  }
   const bar=document.createElement('div');bar.id='photoBar';
   bar.innerHTML='<strong>COLD HOLLOW</strong><select id="photoView" aria-label="View">'+views.map(([n],i)=>'<option value="'+i+'">'+n+'</option>').join('')+'</select><button id="origBtn">Original</button><button id="lookBtn">Astra</button><button id="volumeBtn">Remastered</button><button id="gearRun">Run wheels</button><button id="gearStep">Step</button><button id="gearBrake">Apply brake</button><button id="gearValve">Open drains</button><button id="wxPlay">Run weather ×8</button><button id="wxStep">Next phase</button><button id="exPlay">Run exhaust</button><button id="exLoad">Idle</button><button id="snapBtn">Save PNG</button><a href="index.html">Play</a>';
   if(/Cold-Hollow-(?:Motion-Lab|Weather|Exhaust)[.]html$/i.test(location.pathname))bar.querySelector('a').href='?play';
   document.body.append(bar);
   const supportsClouds=renderer.capabilities.isWebGL2;
   $('volumeBtn').hidden=!supportsClouds;
-  let index=QS.has('exhaust')?smokeStart:QS.has('weather')?weatherStart:QS.has('motion')&&targets.length?motionStart:QS.has('trackside')&&views.length>trackStart?trackStart:industrialStart,style=lightBoot?0:supportsClouds?2:1;
+  let index=views.length>nightStart?nightStart:QS.has('exhaust')?smokeStart:QS.has('weather')?weatherStart:QS.has('motion')&&targets.length?motionStart:QS.has('trackside')&&views.length>trackStart?trackStart:industrialStart,style=lightBoot&&!QS.has('nightshift')?0:supportsClouds?2:1;
   $('photoView').value=String(index);
   const notice=document.createElement('div');notice.id='benchInfo';
   notice.style.cssText='flex-basis:100%;font-size:13px;color:#eddbb0;text-align:center;padding:3px';
@@ -17192,7 +17387,7 @@ function openRailPhotos(){
     wxLabel();
     const [,hour,rain,fov,shot]=views[index];
     if(newShot){
-      ENV.run=false;ENV.time=hour;if(index<weatherStart||demo)ENV.rain=ENV.rainT=rain;ENV.touched=true;v.c.light=2;
+      ENV.run=false;ENV.time=hour;if(index<weatherStart||index>=smokeStart)ENV.rain=ENV.rainT=rain;ENV.touched=true;v.c.light=2;
       setCam(shot?2:1);tick(.016);tick(.016);
       if(shot){
         const {p,l}=shot();
@@ -17207,7 +17402,7 @@ function openRailPhotos(){
     AstraLook.set(style>0,style===2);Depot.update();
     $('volumeBtn').setAttribute('aria-pressed',String(style===2));
     $('origBtn').setAttribute('aria-pressed',String(style===0));$('lookBtn').setAttribute('aria-pressed',String(style===1));
-    camera.updateMatrixWorld();playerLights(0);tickEnv(0,CAM.focus||camera.position);
+    camera.updateMatrixWorld();playerLights(0);tickEnv(0,CAM.focus||camera.position);tickLamps();platformWatch(true);
     if(demo&&newShot)for(let n=0;n<70;n++)exTick(.032);
     exLabel();sky.position.copy(camera.position);frame=0;draw();
   }
