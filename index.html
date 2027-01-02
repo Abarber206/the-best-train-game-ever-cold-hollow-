@@ -586,7 +586,7 @@ renderer.info.autoReset=false;
 const scene=new THREE.Scene();
 const camera=new THREE.PerspectiveCamera(50,1,.12,7000);
 scene.fog=new THREE.FogExp2(0xb8c6cf,.00055);
-const MAXANI=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+const MAXANI=Math.min(QS.has('light')?2:8,renderer.capabilities.getMaxAnisotropy());
 /* quality: 0 phone-light, 1 medium, 2 high (ambient occlusion + bloom) */
 const lowMemory=navigator.deviceMemory&&navigator.deviceMemory<=4;
 const Q={level:COARSE||lowMemory?0:1,auto:true,scale:lowMemory?.8:1};
@@ -624,7 +624,13 @@ const SSM={rt:null,tex:{value:null},live:false,res:COARSE?512:1024};
   const t=Object.create(SSM.rt.texture,{isTexture:{value:false}});renderer.properties.get(t).__webglTexture=renderer.properties.get(SSM.rt.texture).__webglTexture;for(const n of ['standard','physical','lambert','phong','toon'])THREE.ShaderLib[n].uniforms.uSmk={value:t}}
 
 /* ---------- procedural textures ---------- */
-function mkCanvas(w,h){const c=document.createElement('canvas');c.width=w;c.height=h||w;return c}
+function mkCanvas(w,h){
+  const c=document.createElement('canvas');c.width=w;c.height=h||w;
+  // Preserve the 2D source artwork in system memory in the recovery preset.
+  // A GPU reset can otherwise clear both an uploaded map and its source.
+  if(lightBoot||QS.has('photos'))c.getContext('2d',{willReadFrequently:true});
+  return c
+}
 function toTex(c,o={}){const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=o.clamp?THREE.ClampToEdgeWrapping:THREE.RepeatWrapping;
   if(!o.linear)t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=MAXANI;t.generateMipmaps=true;t.minFilter=THREE.LinearMipmapLinearFilter;return t}
 /* draw with wrap-around so the result tiles */
@@ -2128,7 +2134,7 @@ const LV=[
  {n:'Night Owl',road:'NIGHT OWL LINES',ny:[2.60,.44],gy:2.42,dy:1.54,c:'#141618',frame:'#0e0f10',sill:'#c79a3a',rail:'#c79a3a',roof:'#0f1112',num:'#d8ab49',s(p,m){for(const y of [m.dk+.42,m.dk+1.46])p.r(-99,y,99,y+.045,'#c79a3a');p.road(m.mid,.5,'#d8ab49',{y:m.dk+.97})},f(p,m){for(const y of [m.dk+.42,m.dk+(m.dbl?1.0:1.46)])p.r(-2,y,2,y+.045,'#c79a3a')}},
  {n:'Blue Ridge',road:'BLUE RIDGE',cy:2.58,gy:2.56,nt:.55,c:'#26406a',frame:'#17191b',sill:'#e3b22b',rail:'#e3b22b',roof:'#8d959a',num:'#e3b22b',s(p,m){p.r(-99,m.top-.55,99,9,'#9aa2a7');p.p([[m.x0-1,m.dk+.75],[m.cabB,m.dk+.75],[m.nose+1,m.dk+(m.bull?.72:-.2)],[m.nose+1,m.dk+(m.bull?.50:-.42)],[m.cabB,m.dk+.55],[m.x0-1,m.dk+.55]],'#e3b22b');p.road(m.mid,.46,'#e3b22b',{y:m.dk+1.25,by:m.dk+.28,...(m.bull?{}:{lo:m.dk+.79,hi:m.top-.58})})},f(p,m){m.bull?p.p([[-2,m.dk+.52],[-1.2,m.dk+.52],[0,m.dk+.02],[1.2,m.dk+.52],[2,m.dk+.52],[2,m.dk+.74],[1.2,m.dk+.74],[0,m.dk+.26],[-1.2,m.dk+.74],[-2,m.dk+.74]],'#e3b22b'):p.p([[-2,m.dk+.9],[0,m.dk+.1],[2,m.dk+.9],[2,m.dk+1.12],[0,m.dk+.34],[-2,m.dk+1.12]],'#e3b22b')}}];
 
-const SKW0=COARSE?1024:2048,SKIN=new Map(),SY0=.9,SYH=4.1; // metres of height covered per strip
+const SKW0=COARSE||lightBoot?1024:2048,SKIN=new Map(),SY0=.9,SYH=4.1; // metres of height covered per strip
 const skRow=[0,.375]; // right side, left side strips; ends and swatches share the last quarter
 const NTEX=TEX.sheetN.clone();NTEX.channel=1;NTEX.needsUpdate=true;const RTEX=TEX.paintR.clone();RTEX.channel=1;RTEX.needsUpdate=true;
 M.skin=new THREE.MeshStandardMaterial({color:0xffffff});
@@ -15568,7 +15574,16 @@ canvas.addEventListener('webglcontextlost',e=>{
     d.querySelector('p').textContent='You can redraw this view with a lighter sky or reload the game.';
     const resume=d.querySelector('button');
     resume.textContent='Resume photo';
-    resume.onclick=()=>{d.close();d.remove();$('lookBtn').click()};
+    resume.onclick=()=>{
+      d.close();d.remove();
+      // Reattach the shared smoke uniform to the new WebGL texture.
+      // The old alias points at a handle from the discarded context.
+      const t=THREE.ShaderLib.standard.uniforms.uSmk.value;
+      renderer.setRenderTarget(SSM.rt);renderer.clear();renderer.setRenderTarget(null);
+      renderer.properties.get(t).__webglTexture=renderer.properties.get(SSM.rt.texture).__webglTexture;
+      for(const l of [sunL,nearL])if(l)l.shadow.needsUpdate=true;
+      $('lookBtn').click()
+    };
   },{once:true});
   d.querySelector("button").onclick=()=>{
     const url=new URL(location.href);url.searchParams.set('light','1');url.searchParams.set('q','0');location.replace(url.href)
