@@ -611,7 +611,7 @@ const lightBoot=QS.has('light');
 // The board clock and split flaps run independently of the 3D scene.
 let depotStill=!QS.has('photos')&&(lightBoot||lowMemory||COARSE||Q.level===0||
   matchMedia('(prefers-reduced-motion:reduce)').matches||/^#(crew|bridge)=/.test(location.hash));
-let graphicsPaused=false;
+let graphicsPaused=false,bootFailed=false;
 const personImages=new Map();
 function showDepotStill(){
   $('title').classList.add('depotStill');$('cap').textContent='Laurel Fork at dusk'
@@ -1558,9 +1558,27 @@ function setSky(force){
   terrUni.uWet.value=Forecast.wet;for(const m of LITMAT)m.emissiveIntensity=.05+1.15*ENV.night+.25*R;for(const [m,r] of WET)m.roughness=lerp(r,r*.5,Forecast.wet);
   ENV.envGround.color.set(0x5c5a48).multiplyScalar(lerp(1,.08,ENV.night));
   M.win.emissiveIntensity=sstep(.10,-.10,el)*1.5+R*.35;M.coach.color.setRGB(1.5,1.02,.55).multiplyScalar(sstep(.14,-.04,el)*1.5+.10+R*.3);
-  const st=ENV.time*3+R*4+Forecast.storm*1.5;if(force||Math.abs(st-envStamp)>.6){envStamp=st;const o=envRT;const e=renderer.toneMapping;renderer.toneMapping=THREE.NoToneMapping;const ut=skyU.uTop.value,k0=ut.clone(),l=ut.r*.3+ut.g*.5+ut.b*.2;ut.setRGB(lerp(ut.r,l,.62)*1.2,lerp(ut.g,l,.62)*1.2,lerp(ut.b,l,.62)*1.2);envRT=pmrem.fromScene(envScene,.02,.1,100);ut.copy(k0);renderer.toneMapping=e;scene.environment=envRT.texture;if(o)o.dispose()}
+  // A sky reflection renders six faces and filters them on the GPU. Queue
+  // only the newest one until the first real frame, including after a reset.
+  const st=ENV.time*3+R*4+Forecast.storm*1.5;
+  if(force||Math.abs(st-envStamp)>.6){
+    if(graphicsPaused||(depotStill&&atBoard()))envStamp=-99;
+    else refreshSkyReflection(st);
+  }
   {const nn=sstep(.14,-.04,el),dl=.16+.34*sstep(-.1,.3,el);M.inner.color.setRGB(lerp(dl,1.75,nn),lerp(dl,1.12,nn),lerp(dl,.6,nn))}
   if(typeof LAMPS!='undefined')LAMPS.night=ENV.night}
+function refreshSkyReflection(st){
+  const old=envRT,exposure=renderer.toneMapping,top=skyU.uTop.value;
+  const color=top.clone(),l=top.r*.3+top.g*.5+top.b*.2;
+  try{
+    renderer.toneMapping=THREE.NoToneMapping;
+    top.setRGB(lerp(top.r,l,.62)*1.2,lerp(top.g,l,.62)*1.2,lerp(top.b,l,.62)*1.2);
+    envRT=pmrem.fromScene(envScene,.02,.1,100);
+    scene.environment=envRT.texture;
+    envStamp=st;
+    if(old)old.dispose();
+  }finally{top.copy(color);renderer.toneMapping=exposure}
+}
 function tickEnv(dt,focus){
   if(ENV.run){ENV.time=(ENV.time+dt/60)%24}
   const pr=ENV.rain;Forecast.tick(dt);Forecast.ground(dt);
@@ -15699,7 +15717,7 @@ function tick(dt){ // simulation and view for one frame
     const t=v.tr.cars,i=t.indexOf(v),f=v.o>0?t[i-1]:t[i+1],r=v.o>0?t[i+1]:t[i-1];if(v._f!==!!f){v._f=!!f;v.parts.hoseF1.visible=!!f;v.parts.hoseF0.visible=!f}if(v._r!==!!r){v._r=!!r;v.parts.hoseR1.visible=!!r;v.parts.hoseR0.visible=!r}if(v.td)syncLoad(v)}
   tickBodies(dt);tickCam(dt);SB.tick(dt);drawCars(dt);tickSel();tickCab(dt);playerLights(dt);windU.value+=dt*(1+ENV.rain+.65*Forecast.wind);grassU.uC.value.copy(camera.position);tickCabs(dt);tickEnv(dt,CAM.focus||camera.position);tickLamps();platformWatch();tickParts(dt);camera.updateMatrixWorld();SND.tick(dt);if(hMesh)poseHandles()}
 let frame=0;
-function draw(){if(PEOPLE.drv)PEOPLE.drv.step();if(PK.q.length)pictureTick();const p=camera.position;
+function draw(){if(envStamp===-99&&!graphicsPaused)setSky(true);if(PEOPLE.drv)PEOPLE.drv.step();if(PK.q.length)pictureTick();const p=camera.position;
   if(!frame||!AstraLook.enabled()){if(frame%6===0){lodTrack(p);lodFlora(p);lodTrains(p);lodTerrain(p)}}
   else switch(frame%6){case 0:lodTrack(p);break;case 1:lodTrains(p);break;case 2:lodFlora(p);break;case 4:lodTerrain(p);break}
   if(frame%6===0)TrackGrass.update(p);
@@ -15736,7 +15754,7 @@ async function recoverTextures(epoch){
   }
 }
 canvas.addEventListener('webglcontextlost',e=>{
-  e.preventDefault();graphicsPaused=true;contextEpoch++;
+  e.preventDefault();graphicsPaused=true;contextEpoch++;envStamp=-99;
   if(NET.on&&!NET.first){secureTrain(SIM.player);netTick(0)}
   try{autosave()}catch{}
   const d=graphicsDialog||document.createElement('dialog');graphicsDialog=d;
@@ -15746,7 +15764,9 @@ canvas.addEventListener('webglcontextlost',e=>{
   d.oncancel=e=>e.preventDefault();
   if(!d.open){document.body.append(d);d.showModal()}
   d.lastElementChild.onclick=()=>{
-    const url=new URL(location.href);url.searchParams.set('light','1');url.searchParams.set('q','0');location.replace(url.href)
+    const url=new URL(location.href);url.searchParams.set('light','1');url.searchParams.set('q','0');
+    if(!NET.on&&bridge?.url&&crewTicket)url.hash='crew='+bridge.code+'&ticket='+crewTicket+'&bridge='+new URL(bridge.url).hostname.split('.')[0];
+    location.replace(url.href)
   }
 });
 canvas.addEventListener('webglcontextrestored',async()=>{
@@ -15755,6 +15775,11 @@ canvas.addEventListener('webglcontextrestored',async()=>{
   const title=d.querySelector('strong'),status=d.querySelector('p'),resume=d.querySelector('button');
   title.textContent='Restoring graphics';status.textContent='Rebuilding the lights and crew textures…';
   try{
+    if(bootFailed){
+      title.textContent='Startup interrupted';
+      status.textContent='Restart in Fast mode to finish loading the railroad.';
+      return;
+    }
     await recoverTextures(epoch);
     if(epoch!==contextEpoch||!d.open)return;
     const photo=QS.has('photos')&&document.getElementById('photoView');
@@ -15805,7 +15830,7 @@ async function boot(){const say=(p,t)=>{$('bar').firstElementChild.style.width=p
     await say(100,'Ready');if(!depotStill&&!graphicsPaused&&!QS.has('photos'))draw();
     $('load').hidden=true;$('start').hidden=false;$('title').classList.remove('solid');$('intro').classList.add('off');setTimeout(()=>$('intro').hidden=true,1200);$('goPick').dataset.s=allTypes().length+' types';if(QS.has('photos')){openRailPhotos();return}frontDoor();boardOpen();crewArrival();
     running=!QS.has('still');last=performance.now();if(running)requestAnimationFrame(loop)}
-  catch(e){console.error(e);$('loadt').textContent='Something went wrong while starting: '+e.message+'. This game needs WebGL 2; try Chrome, Edge or Safari.'}}
+  catch(e){bootFailed=true;console.error(e);$('loadt').textContent='Something went wrong while starting: '+e.message+'. This game needs WebGL 2; try Chrome, Edge or Safari.'}}
 /* >>> SAVES ADD-ON
    Keeps every map, in every mode. The game goes on saving by itself, and now also a few seconds after each change, when the
    page is closed, and from the button "Save and exit" at the top. A map that was changed is never written over by another
