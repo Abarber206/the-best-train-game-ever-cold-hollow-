@@ -22,14 +22,26 @@ button:disabled{opacity:.6}#result{color:#f3dfb7;min-height:52px}small{display:b
 <div role="status" id="result">Run this check on both devices. Your friend’s network can still affect a real connection.</div>
 <footer><button id="start">Run check</button><a href="./">Play Cold Hollow</a><a href="https://github.com/Abarber206/the-best-train-game-ever-cold-hollow-/blob/main/EMPIRE-COOP.md">Relay guide</a></footer>
 <small>The check uses PeerJS Cloud for signaling. If two networks cannot connect directly, the host can use the Internet Relay launcher and send its full invite.</small>
-</main><script src="./internet.js?v=1"></script><script>
+</main><script src="./internet.js?v=2"></script><script>
 const rows=[...document.querySelectorAll('li')],result=document.querySelector('#result'),start=document.querySelector('#start');
 start.onclick=async()=>{
   start.disabled=true;rows.forEach(row=>row.dataset.state='Waiting');
   let host,guest,done=false,step=0,timer;
   const progress=(i,msg)=>{step=i;rows.forEach((row,j)=>row.dataset.state=j<i?'Ready':j===i?'Testing':'Waiting');result.textContent=msg};
   const finish=(ok,msg)=>{if(done)return;done=true;clearTimeout(timer);rows[step].dataset.state=ok?'Ready':'Failed';result.textContent=msg;guest?.close();host?.close();start.disabled=false;start.textContent='Run again'};
-  const bad=()=>finish(false,'Connection failed. Check your network and any browser restrictions, or use the relay guide.');
+  let stage='';
+  const report=msg=>{if(!done&&step===2){stage=msg;result.textContent=msg}};
+  function bad(){
+    const pc=guest?.c?.peerConnection;
+    const why=step===0?'Could not load the browser tools. Check WebRTC support and access to jsDelivr.':
+      step===1?'Could not register a room with PeerJS. Check the signaling service.':
+      step===3?'The connection opened but the track update did not arrive.':
+      guest?.readyState===1?'The connection opened but the host did not receive the controls.':
+      pc?.remoteDescription?'Both players found the room but WebRTC could not open a data channel.':
+      stage.startsWith('The host')?'The host received the request but the guest could not connect.':
+      'The guest could not reach the room through the signaling service.';
+    finish(false,why+' Try the relay guide below.')
+  }
   const code=Array.from(crypto.getRandomValues(new Uint8Array(10)),n=>'BCDFGHJKLMNPQRSTVWXZ2456789'[n%27]).join('');
   const payload='rail'.repeat(8192);
   progress(0,'Loading the browser connection tools…');
@@ -41,12 +53,12 @@ start.onclick=async()=>{
         progress(3,'Sending a 32 KB track update to the guest…');
         host.send({C:['check',0,1,payload]})
       }
-    });
+    },report);
     progress(2,'Connecting a guest and sending a throttle command…');
     timer=setTimeout(bad,24000);
-    guest=new HollowNet.Guest(code);
+    guest=new HollowNet.Guest(code,report);
     guest.onclose=bad;
-    guest.onopen=()=>guest.send(JSON.stringify({v:4,role:'c',code}));
+    guest.onopen=()=>{report('Data channel open. Sending a throttle command…');guest.send(JSON.stringify({v:4,role:'c',code}))};
     guest.onmessage=e=>{
       const m=JSON.parse(e.data);
       if(m.error)return bad();

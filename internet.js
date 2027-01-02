@@ -35,7 +35,7 @@ function validGuest(key,value){
     (value[1]===1||Array.isArray(value[1])&&value[1].length<=48&&value[1].every(Number.isInteger));
   return true;
 }
-  function host(code,nm,ci,wake){
+  function host(code,nm,ci,wake,report=()=>{}){
     return new Promise((resolve,reject)=>{
       const peer=new Peer(address(code),options),seats=new Map(),links=new Set();
       const self={id:key(8),d:{r:'h',v:4,nm,ci},me:true,away:false};
@@ -101,10 +101,11 @@ function validGuest(key,value){
       });
       peer.on('call',call=>call.close());
       peer.on('connection',c=>{
-        if(closed||!active||links.size>=15||c.label!=='crew-v4'){c.close();return}
+        if(closed||!active||links.size>=15||c.label!=='crew-v4'){report('The host declined the connection.');c.close();return}
+        report('The host received the request. Opening the data channel…');
         links.add(c);
         let p=null,final=false,start=Date.now(),count=0;
-        const deadline=setTimeout(()=>c.close(),20000);
+        const deadline=setTimeout(()=>{drop();c.close()},24000);
         function drop(){
           clearTimeout(deadline);
           if(!links.delete(c)||!p||p.c!==c||closed)return;
@@ -158,7 +159,7 @@ function validGuest(key,value){
   // Use the same ordered stream, layout chunking, reconnect and brake logic
   // as a guest on the Node relay. A new data channel can resume a held seat.
   class Guest {
-    constructor(code){
+    constructor(code,report=()=>{}){
       this.readyState=0;
       const peer=this.peer=new Peer('ch-guest-'+key(12),options);
       const lost=why=>{if(this.readyState>=2)return;this.problem=why;this.close();this.onclose?.()};
@@ -167,8 +168,13 @@ function validGuest(key,value){
       peer.on('connection',c=>c.close());peer.on('call',c=>c.close());
       peer.on('open',()=>{
         if(this.readyState!==0||this.c)return;
-        const c=this.c=peer.connect(address(code),connOptions);
+        report('Both players registered. Waiting for the host to receive the request…');
+        const c=this.c=peer.connect(address(code),{...connOptions});
         if(!c)return lost('blocked');
+        const pc=c.peerConnection;
+        pc?.addEventListener?.('iceconnectionstatechange',()=>{
+          if(this.readyState===0&&pc.iceConnectionState==='checking')report('Both players found each other. Checking network routes…')
+        });
         c.on('open',()=>{if(this.readyState!==0)return;this.readyState=1;this.onopen?.()});
         c.on('error',()=>lost('blocked'));c.on('close',()=>lost('lost'));
         c.on('data',data=>{
