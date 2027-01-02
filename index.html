@@ -3039,8 +3039,93 @@ function removeVehicle(v){Exterior.release(v);const i=VEH.indexOf(v);if(i>=0)VEH
 /* ---------- place every vehicle on the rails ---------- */
 const _pa={},_pb={},_X=new V3(),_Y=new V3(),_Z=new V3(),_mt=new THREE.Matrix4(),_mw=new THREE.Matrix4(),_mr=new THREE.Matrix4();
 const poolN={};
+// Stage physical transforms once. Choose detail using the final camera for this
+// frame, so a cut to a new engine or a zoom also works while simulation is paused.
+const GearBatches=(()=>{
+  function distantWheel(r){
+    const g=new GB();
+    for(const side of [-1,1]){
+      const z=side*.765;
+      g.cyl(0,0,z,r,r,.12,'z','#93938e',14);
+      g.cyl(0,0,z+side*.066,r*.84,r*.84,.022,'z','#4b4038',12);
+      g.cyl(0,0,z+side*.123,.105,.105,.11,'z','#433a33',6)
+    }
+    g.cyl(0,0,0,.075,.075,1.42,'z','#4a4038',6);
+    return g
+  }
+  function distantFrame(key,t){
+    // Retain the actual axle spacing, centre bolster, end profile and journal boxes.
+    const g=new GB(),freight=t.w==='w33',deep=key==='cent';
+    const h=t.r,span=t.ax[t.ax.length-1],end=span+(key==='car'?.26:deep?.85:freight?.42:.54);
+    const z0=freight?1:1.066,c=freight?'#47423e':'#34373a';
+    const top=deep?.98:freight?.76:.92,bottom=deep?.52:freight?.26:.34;
+    for(const side of [-1,1]){
+      const z=side*z0;
+      g.ext([[-end,h],[-end,top-.14],[-span,top],[span,top],[end,top-.14],[end,h],
+        [span*.72,h],[span*.5,bottom],[-span*.5,bottom],[-span*.72,h]],z,.15,c);
+      for(const x of t.ax)g.box(x,h,z+side*.06,.32,.27,.23,'#302e2b');
+    }
+    g.box(0,h+.17,0,.56,.25,2*z0,c);
+    return g
+  }
+  function batch(mesh){
+    return {mesh,first:Infinity,end:0}
+  }
+  const groups=[];
+  for(const [key,mesh] of Object.entries(POOL)){
+    const gb=key==='w33'||key==='w40'?distantWheel(key==='w33'?.42:.508):
+      TRUCK[key]?distantFrame(key,TRUCK[key]):null;
+    let far=null;
+    if(gb){
+      const m=new THREE.InstancedMesh(gb.build(),mesh.material,mesh.instanceMatrix.count);
+      m.name='Distant '+key;m.count=0;m.frustumCulled=false;
+      m.castShadow=mesh.castShadow;m.receiveShadow=mesh.receiveShadow;
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);scene.add(m);
+      far=batch(m)
+    }
+    mesh.poses=new Float32Array(mesh.instanceMatrix.array.length);
+    groups.push({key,poses:mesh.poses,near:batch(mesh),far});
+  }
+  function write(b,src,i){
+    const m=b.mesh,out=m.instanceMatrix.array,j=m.count++*16;
+    for(let k=0;k<16;k++){
+      if(out[j+k]===src[i+k])continue;
+      b.first=Math.min(b.first,j);b.end=j+16;
+      for(;k<16;k++)out[j+k]=src[i+k];
+      break
+    }
+  }
+  function flush(b){
+    const m=b.mesh,a=m.instanceMatrix;
+    m.visible=m.count>0;
+    if(!b.end)return;
+    // A skipped render (e.g. a hidden view) can leave a pending upload.
+    for(const r of a.updateRanges){
+      b.first=Math.min(b.first,r.start);b.end=Math.max(b.end,r.start+r.count)
+    }
+    a.clearUpdateRanges();a.addUpdateRange(b.first,b.end-b.first);a.needsUpdate=true;
+    b.first=Infinity;b.end=0
+  }
+  function prepare(){
+    const p=camera.position;
+    const zoom=Math.max(1,.52*camera.zoom/Math.tan(camera.fov*Math.PI/360));
+    const radius=(Q.level===0?58:Q.level===1?90:135)*zoom;
+    const limit=radius*radius;
+    for(const {key,poses,near,far} of groups){
+      near.mesh.count=0;if(far)far.mesh.count=0;
+      const end=poolN[key]*16;
+      for(let i=0;i<end;i+=16){
+        const dx=poses[i+12]-p.x,dy=poses[i+13]-p.y,dz=poses[i+14]-p.z;
+        write(far&&dx*dx+dy*dy+dz*dz>limit?far:near,poses,i)
+      }
+      flush(near);if(far)flush(far)
+    }
+  }
+  return {prepare}
+})();
+
 function basisAt(p,out,ox=0,oy=0){_X.set(p.tx,p.ty,p.tz);const h=hyp(p.tx,p.tz)||1;_Z.set(-p.tz/h,0,p.tx/h);_Y.crossVectors(_Z,_X);out.makeBasis(_X,_Y,_Z);out.setPosition(p.x+_X.x*ox+_Y.x*oy,p.y+_X.y*ox+_Y.y*oy,p.z+_X.z*ox+_Y.z*oy);return out}
-function pushI(n,m){const p=POOL[n],i=poolN[n]||0;if(i>=p.instanceMatrix.count)return;p.setMatrixAt(i,m);poolN[n]=i+1}
+function pushI(n,m){const p=POOL[n],i=poolN[n]||0;if(i>=p.instanceMatrix.count)return;m.toArray(p.poses,i*16);poolN[n]=i+1}
 const _fa={},_fb={},_mf=new THREE.Matrix4(),_mi=new THREE.Matrix4(),_fx=new V3(),_fy=new V3(),_fz=new V3();
 /* the front engine of an articulated follows the rails on its own four axles */
 function poseFront(v,L,o,S){const f=S.fe,a=locAt(L,o*f.dx[0],_fa),b=locAt(L,o*f.dx[f.dx.length-1],_fb),m=(f.dx[0]+f.dx[f.dx.length-1])/2;_fx.set(a.x-b.x,a.y-b.y,a.z-b.z).normalize();const h=hyp(_fx.x,_fx.z)||1;_fz.set(-_fx.z/h,0,_fx.x/h);_fy.crossVectors(_fz,_fx);_mf.makeBasis(_fx,_fy,_fz);_mf.setPosition((a.x+b.x)/2-_fx.x*m,(a.y+b.y)/2-_fx.y*m,(a.z+b.z)/2-_fx.z*m);
@@ -3056,7 +3141,7 @@ function poseVehicles(){for(const n in POOL)poolN[n]=0;
     if(d.kind=='diesel'){put(d.gx,d.truck);put(-d.gx,d.truck)}
     else if(d.kind=='steam'){const s=SG[v.type],one=(x,r)=>{const p=locAt(L,o*(x+sh),_pa);p.tx*=o;p.ty*=o;p.tz*=o;basisAt(p,_mt);_mr.makeRotationZ(-v.ang/r);wheelFit(_mr,r);_mr.setPosition(0,r,0);_mw.multiplyMatrices(_mt,_mr);pushI(r>.45?'w40':'w33',_mw)};for(const [x,r] of s.lead)one(x,r);for(const [x,r] of s.trail)one(x,r);poseSteam(v,v.slipAng/d.dr)}
     else{const f=d.truck||'car';put(d.gx,f);put(-(d.gx2??d.gx),d.truck2||f)}}
-  LFT=0;DRL.pose();for(const n in POOL){POOL[n].count=poolN[n];POOL[n].instanceMatrix.needsUpdate=true}}
+  LFT=0;DRL.pose()}
 
 /* small parts stop casting shadows when nobody could tell: far engines everywhere, and fittings and rods on the light setting */
 function lodTrains(c){const F=COARSE?900:1700,N=COARSE?26:Q.level==0?45:Q.level==1?75:105;hiMade=0;for(const v of VEH){if(!v.g||v.px==null)continue;const d=hyp(v.px-c.x,v.pz-c.z);v.g.visible=d<F;if(v.parts.lodL)carDetail(v,v.hi?d<N+14:d<N);v.away=d>F*.6;const w=(Q.level==0?(d<48?1:2):d<(v===SIM.player||v===CAM.sel?110:24)?0:d<240?1:2)+(d>450?1:0);if(v._sl===w&&v._sc===v.g.children.length)continue;v._sl=w;v._sc=v.g.children.length;
@@ -13871,7 +13956,7 @@ function frame(t,xf){if(!S.on||!xf)return;const t0=performance.now(),raw=(t-S.la
   if(!S.blur||NET.on){inputs(dt);tick(dt)}else carry(0);
   if((S.dk=(S.dk||0)-dt)<=0){S.dk=.4;deskTick();const b=!$('modal').hidden&&$('box').querySelector('h2');if(b&&b.textContent!==S.mt)say(b.textContent+': answer it on the screen',6000);S.mt=b?b.textContent:null}
   lods();picture();pace(raw,(performance.now()-t0)/1000)}
-function picture(){const xr=renderer.xr,rt=renderer.getRenderTarget();renderer.info.reset();CUT_=S.cut;const P=THREE.Frustum.prototype;P.intersectsObject=sift;
+function picture(){GearBatches.prepare();const xr=renderer.xr,rt=renderer.getRenderTarget();renderer.info.reset();CUT_=S.cut;const P=THREE.Frustum.prototype;P.intersectsObject=sift;
   try{Plume.enabled.value=0;smokeShade();if(S.at=='cab'&&S.lvl<4&&S.n%[3,4,6,10][S.lvl]==0){const k=CUT_;CUT_=.016;const l=lean;lean=false;try{drawMirrors()}finally{lean=l;CUT_=k}}
     renderer.setRenderTarget(rt);xr.enabled=true;renderer.render(scene,EYE)}finally{xr.enabled=false;P.intersectsObject=F0;renderer.setRenderTarget(rt)}}
 /* the game's place in the picture: called where the game would place its own camera */
@@ -15721,7 +15806,7 @@ function draw(){if(envStamp===-99&&!graphicsPaused)setSky(true);if(PEOPLE.drv)PE
   if(!frame||!AstraLook.enabled()){if(frame%6===0){lodTrack(p);lodFlora(p);lodTrains(p);lodTerrain(p)}}
   else switch(frame%6){case 0:lodTrack(p);break;case 1:lodTrains(p);break;case 2:lodFlora(p);break;case 4:lodTerrain(p);break}
   if(frame%6===0)TrackGrass.update(p);
-  frame++;renderFrame()}
+  GearBatches.prepare();frame++;renderFrame()}
 function loop(t){if(!running)return;requestAnimationFrame(loop);
   if(graphicsPaused)return;
   if(atBoard()){last=t;if(NET.on&&!NET.first)netTick(0);return}
